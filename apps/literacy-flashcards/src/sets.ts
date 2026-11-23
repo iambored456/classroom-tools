@@ -3,9 +3,11 @@ import heartWords from './heart-words.json'
 import closedSyllables from './closed-syllables.json'
 import { nonsenseCards, normalizeNonsenseSelection } from './nonsense-words'
 import type { NonsenseGroupId } from './nonsense-words'
+import { allPrimarySpellingGroupIds, normalizePrimarySpellingSelection, primarySpellingCards, primarySpellingCardsForGroups } from './primary-spelling-inventory'
+import type { PrimarySpellingGroupId } from './primary-spelling-inventory'
 
-export type CardSetId = 'eyewords' | 'heart-words' | 'closed-syllables' | 'nonsense-words'
-export type Flashcard = { id: number; word: string; cue?: string; sentence?: string }
+export type CardSetId = 'eyewords' | 'heart-words' | 'closed-syllables' | 'nonsense-words' | 'primary-spelling-inventory'
+export type Flashcard = { id: number; word: string; cue?: string; sentence?: string; pictureDescription?: string }
 export type CardSet = {
   id: CardSetId
   name: string
@@ -13,7 +15,7 @@ export type CardSet = {
   description: string
   cards: Flashcard[]
   imageDirectory: string
-  frontKind: 'image' | 'symbols' | 'single' | 'text'
+  frontKind: 'image' | 'symbols' | 'single' | 'text' | 'picture'
   flippable: boolean
   frontLabel: string
   backLabel: string
@@ -22,6 +24,23 @@ export type CardSet = {
   instructions: string
   credit: string
   previewBackground: string
+}
+
+const primarySpellingInventory: CardSet = {
+  id: 'primary-spelling-inventory', name: 'Primary Spelling Inventory', category: 'Spelling',
+  description: 'Show each picture, then flip the card to reveal its spelling.',
+  cards: primarySpellingCards, imageDirectory: 'cards/primary-spelling-inventory', frontKind: 'picture', flippable: true,
+  frontLabel: 'Picture side', backLabel: 'Word side',
+  revealHint: 'Flip to reveal spelling', returnHint: 'Flip to show the picture',
+  instructions: 'Show the picture, then tap the card to reveal the word. Use Next to move through the inventory in order.',
+  credit: 'Illustrations supplied for the Primary Spelling Inventory.',
+  previewBackground: '#e3eee0',
+}
+
+export const spellingInventories: CardSet[] = [primarySpellingInventory]
+
+export function createPrimarySpellingSet(ids: readonly PrimarySpellingGroupId[]): CardSet {
+  return { ...primarySpellingInventory, cards: primarySpellingCardsForGroups(ids) }
 }
 
 export const cardSets: CardSet[] = [
@@ -55,6 +74,7 @@ export const cardSets: CardSet[] = [
     previewBackground: '#deedf5',
   },
   createNonsenseSet(['A']),
+  ...spellingInventories,
 ]
 
 export function createNonsenseSet(ids: readonly NonsenseGroupId[]): CardSet {
@@ -71,9 +91,14 @@ export function createNonsenseSet(ids: readonly NonsenseGroupId[]): CardSet {
   }
 }
 
-export function sessionStorageKey(id: CardSetId, nonsenseIds: readonly NonsenseGroupId[] = ['A']) {
-  // Each nonsense selection has independent progress; existing set keys stay compatible.
-  const selection = id === 'nonsense-words' ? `.${normalizeNonsenseSelection(nonsenseIds).join('-')}` : ''
+export function sessionStorageKey(id: CardSetId, groupIds?: readonly string[]) {
+  let selection = ''
+  if (id === 'nonsense-words') selection = `.${normalizeNonsenseSelection(groupIds ?? ['A']).join('-')}`
+  if (id === 'primary-spelling-inventory' && groupIds) {
+    const groups = normalizePrimarySpellingSelection(groupIds)
+    // Keep the full inventory's existing progress key.
+    if (groups.length && groups.length < allPrimarySpellingGroupIds.length) selection = `.${groups.join('-')}`
+  }
   return `literacy-flashcards.${id}${selection}.v1`
 }
 
@@ -82,6 +107,11 @@ export function setFromHash(hash: string) {
 }
 
 export function cardImage(set: CardSet, id: number, side: 'front' | 'back') {
+  if (set.frontKind === 'picture') {
+    const card = set.cards[id - 1]
+    const number = String(card.id).padStart(2, '0')
+    return `${import.meta.env.BASE_URL}${set.imageDirectory}/${number}-${card.word}.png`
+  }
   const number = String(id).padStart(3, '0')
   return `${import.meta.env.BASE_URL}${set.imageDirectory}/${number}${set.frontKind === 'image' ? `-${side}` : ''}.webp`
 }

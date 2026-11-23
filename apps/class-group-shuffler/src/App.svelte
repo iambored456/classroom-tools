@@ -43,7 +43,7 @@
   {/if}
 {/snippet}
 
-<div class="shell">
+<div class="shell" class:class-shell={Boolean(selected)}>
   {#if selected}
     {@const classroom = selected}
     {#key classroom.id}

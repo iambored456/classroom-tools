@@ -2,6 +2,7 @@ export type Student = { id: string; name: string; grade?: number }
 export type NameDisplay = 'full' | 'first' | 'initial'
 export const defaultNameDisplay: NameDisplay = 'initial'
 export type Theme = 'dark' | 'light'
+export type GroupBy = 'count' | 'size'
 export type PairingRule = {
   kind: 'together' | 'apart'
   students: [string, string]
@@ -11,6 +12,8 @@ export type Classroom = {
   name: string
   students: Student[]
   groupCount: number
+  groupSize?: number
+  groupBy?: GroupBy
   nameDisplay?: NameDisplay
   balanceGrades?: boolean
   rules: PairingRule[]

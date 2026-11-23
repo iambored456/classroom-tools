@@ -5,8 +5,9 @@
   import { shouldReduceMotion } from '../../../packages/motion-preference/index'
   import Icon from './Icon.svelte'
   import GradeSettings from './GradeSettings.svelte'
-  import { defaultNameDisplay, studentLabels, type Classroom, type NameDisplay, type PairingRule, type Theme } from './classes'
-  import { makeGroups, shuffled } from './groups'
+  import PairingNetwork from './PairingNetwork.svelte'
+  import { defaultNameDisplay, studentLabels, type Classroom, type GroupBy, type NameDisplay, type PairingRule, type Theme } from './classes'
+  import { describeCapacities, groupCapacities, makeGroups, shuffled } from './groups'
   import { fitStudentName } from './fitStudentName'
   import type { GradeChanges } from './grades'
 
@@ -26,16 +27,46 @@
   let cardLabels = $derived(studentLabels(classroom.students, nameDisplay))
   let order = $state<string[]>()
   let groups = $state<string[][]>()
+  let boardWidth = $state(0)
   let shuffling = $state(false)
   let error = $state('')
-  let countInput = $state('')
-  let firstStudent = $state('')
-  let secondStudent = $state('')
-  let ruleKind = $state<PairingRule['kind']>('together')
-  let ruleError = $state('')
+  let groupInputs = $state<Partial<Record<GroupBy, string>>>({})
+  let groupBy = $derived(classroom.groupBy ?? 'count')
+  let groupAmounts = $derived({
+    count: classroom.groupCount,
+    size: classroom.groupSize ?? Math.ceil(classroom.students.length / classroom.groupCount),
+  })
+  let pairingNetwork: PairingNetwork
   let attendanceDialog: HTMLDialogElement
   let settingsDialog: HTMLDialogElement
   let roundTimer: ReturnType<typeof setTimeout>
+
+  const groupGap = 12
+  const minimumPanelWidth = 126
+  let groupLayout = $derived.by(() => {
+    const count = groups?.length ?? 0
+    if (!count) return { columns: 1, panels: [] }
+
+    const columnsThatFit = Math.max(1, Math.floor((boardWidth + groupGap) / (minimumPanelWidth + groupGap)))
+    const rows = Math.max(Math.floor(Math.sqrt(count)), Math.ceil(count / columnsThatFit))
+    const smallerRow = Math.floor(count / rows)
+    const largerRows = count % rows
+    const columns = Math.ceil(count / rows)
+    const panels = Array.from({ length: rows }, (_, row) => {
+      const size = smallerRow + Number(row >= rows - largerRows)
+      // Two tracks per panel let a shorter row start half a panel in.
+      return Array.from({ length: size }, (_, column) => ({
+        row: row + 1,
+        column: columns - size + column * 2 + 1,
+      }))
+    }).flat()
+    return { columns, panels }
+  })
+
+  const groupOptions = [
+    { mode: 'count', label: 'Number of groups' },
+    { mode: 'size', label: 'Number in each group' },
+  ] as const
 
   const nameOptions: { value: NameDisplay; text: string; example: string }[] = [
     { value: 'full', text: 'Show full name', example: 'Jane Doe' },
@@ -64,38 +95,27 @@
   }
 
   function openSettings() {
-    countInput = String(classroom.groupCount)
-    firstStudent = ''
-    secondStudent = ''
-    ruleKind = 'together'
-    ruleError = ''
+    groupInputs = {}
     settingsDialog.showModal()
   }
 
-  function changeGroupCount(value: string) {
-    countInput = value
-    const count = Number(value)
-    if (!Number.isInteger(count) || count < 1 || count > classroom.students.length || count === classroom.groupCount) return
-    onChange({ ...classroom, groupCount: count })
+  function setGrouping(mode: GroupBy, amount: number) {
+    if (groupBy === mode && groupAmounts[mode] === amount) return
+    onChange(mode === 'count'
+      ? { ...classroom, groupBy: mode, groupCount: amount }
+      : { ...classroom, groupBy: mode, groupSize: amount })
     clearBoard()
+  }
+
+  function editGroupAmount(mode: GroupBy, value: string) {
+    groupInputs[mode] = value
+    const amount = Number(value)
+    if (Number.isInteger(amount) && amount >= 1 && amount <= classroom.students.length) setGrouping(mode, amount)
   }
 
   function saveRules(rules: PairingRule[]) {
     onChange({ ...classroom, rules })
-    ruleError = ''
     clearBoard()
-  }
-
-  function addRule(event: SubmitEvent) {
-    event.preventDefault()
-    if (!firstStudent || !secondStudent || firstStudent === secondStudent) return
-    if (classroom.rules.some(rule => rule.students.includes(firstStudent) && rule.students.includes(secondStudent))) {
-      ruleError = 'These students already have a pairing rule. Remove it to choose a different rule.'
-      return
-    }
-    saveRules([...classroom.rules, { kind: ruleKind, students: [firstStudent, secondStudent] }])
-    firstStudent = ''
-    secondStudent = ''
   }
 
   function saveGrades(changes: GradeChanges) {
@@ -109,11 +129,11 @@
     const grades = classroom.balanceGrades === false ? undefined : new Map(
       classroom.students.flatMap(({ id, grade }) => grade === undefined ? [] : [[id, grade] as const]),
     )
-    const result = makeGroups(present, classroom.groupCount, classroom.rules, grades)
+    const result = makeGroups(present, groupAmounts[groupBy], classroom.rules, grades, groupBy)
     if ('reason' in result) {
       error = {
         contradictory: 'Some pairing rules require the same students to work both together and apart. Review the rules in Settings.',
-        impossible: 'No balanced groups fit the current pairing rules. Try a different group count or edit the rules in Settings.',
+        impossible: 'The requested group sizes don’t fit the current pairing rules. Try a different group count or size, or edit the rules in Settings.',
         limit: 'The shuffle couldn’t find a grouping for these rules. Try again or simplify the rules in Settings.',
       }[result.reason]
       return
@@ -149,16 +169,13 @@
   <a href="#classes" class="icon-button panel-button" aria-label="All classes" title="All classes">
     <Icon name="door" size={24} />
   </a>
-  <div class="board-title">
-    <h1 id="class-title">{classroom.name}</h1>
-    <p>{present.length} of {classroom.students.length} present</p>
-  </div>
+  <h1 id="class-title">{classroom.name}</h1>
   <div class="board-tools">
     <button class="button primary" type="button" onclick={shuffleGroups} disabled={shuffling || present.length === 0}>
       <Icon name="shuffle" size={20} /> Shuffle
     </button>
     <button class="button secondary" type="button" onclick={() => attendanceDialog.showModal()} disabled={shuffling}>
-      <Icon name="groups" size={19} /> Attendance
+      <Icon name="groups" size={19} /> Attendance {present.length}/{classroom.students.length}
     </button>
     <button class="icon-button panel-button" type="button" aria-label="Settings" title="Settings" onclick={openSettings} disabled={shuffling}>
       <Icon name="settings" size={22} />
@@ -166,17 +183,18 @@
   </div>
 </header>
 
-<main aria-labelledby="class-title">
+<main class="class-main" aria-labelledby="class-title">
   {@render storageNotice()}
   <p class="visually-hidden" role="status">{shuffling ? 'Shuffling cards…' : groups ? 'Groups ready.' : ''}</p>
   <div class="board" aria-busy={shuffling}>
     {#if error}<p class="error board-error" role="alert">{error}</p>{/if}
 
-    <div class="board-stage" class:has-groups={Boolean(groups)}>
+    <div class="board-stage" class:has-groups={Boolean(groups)} bind:clientWidth={boardWidth}>
       {#if groups}
-        <div class="group-grid">
+        <div class="group-grid" style:--group-columns={groupLayout.columns * 2} style:gap={`${groupGap}px`}>
           {#each groups as group, index}
-            <section class="group" aria-labelledby={`group-${index}`}>
+            <section class="group" aria-labelledby={`group-${index}`}
+              style:grid-row={groupLayout.panels[index].row} style:grid-column={`${groupLayout.panels[index].column} / span 2`}>
               <h2 id={`group-${index}`}>Group {index + 1}</h2>
               <ul>
                 {#each group as id (id)}
@@ -235,13 +253,25 @@
     <button class="icon-button" type="button" aria-label="Close settings" onclick={() => settingsDialog.close()}><Icon name="close" /></button>
   </header>
   <div class="dialog-body settings-body">
-    <label class="theme-setting">
-      <strong>Appearance</strong>
-      <select value={theme} onchange={event => onThemeChange(event.currentTarget.value === 'light' ? 'light' : 'dark')}>
-        <option value="dark">Dark</option>
-        <option value="light">Light</option>
-      </select>
-    </label>
+    <fieldset class="group-settings" aria-label="Group sizing">
+      {#each groupOptions as { mode, label } (mode)}
+        <div class="count-setting" class:active={groupBy === mode}>
+          <div class="group-choice">
+            <input type="radio" name="group-by" value={mode} aria-label={`Use ${label.toLowerCase()}`}
+              checked={groupBy === mode} onchange={() => setGrouping(mode, groupAmounts[mode])} />
+            <label for={`group-${mode}-amount`}>{label}</label>
+          </div>
+          <input id={`group-${mode}-amount`} type="number" min="1" max={classroom.students.length} step="1"
+            value={groupInputs[mode] ?? groupAmounts[mode]} aria-describedby={`group-${mode}-preview`}
+            oninput={event => editGroupAmount(mode, event.currentTarget.value)}
+            onblur={() => { delete groupInputs[mode] }}
+          />
+          <span class="field-hint" id={`group-${mode}-preview`}>
+            {describeCapacities(groupCapacities(present.length, groupAmounts[mode], mode))}
+          </span>
+        </div>
+      {/each}
+    </fieldset>
 
     <fieldset class="name-setting">
       <legend>Names on cards</legend>
@@ -254,73 +284,21 @@
       {/each}
     </fieldset>
 
-    <div class="count-setting">
-      <label for="group-count">
-        <strong>Number of groups</strong>
-        <span class="field-hint" id="group-count-help">Groups are as even as possible. With fewer students present, the app makes fewer groups.</span>
-      </label>
-      <input id="group-count" type="number" min="1" max={classroom.students.length} step="1" value={countInput} aria-describedby="group-count-help"
-        oninput={event => changeGroupCount(event.currentTarget.value)}
-        onblur={() => { countInput = String(classroom.groupCount) }}
-      />
-    </div>
-
     <GradeSettings students={classroom.students} enabled={classroom.balanceGrades !== false}
       onToggle={enabled => onChange({ ...classroom, balanceGrades: enabled })} onImport={saveGrades} />
 
-    <section class="pair-settings" aria-labelledby="rules-title">
-      <h3 id="rules-title">Pairing rules</h3>
-      <p class="field-hint">Rules apply when both students are present.</p>
-      {#if classroom.students.length < 2}
-        <p class="field-hint">Add another student to set a pairing rule.</p>
-      {:else}
-        <form class="pair-form" onsubmit={addRule}>
-          <label class="field">
-            First student
-            <select bind:value={firstStudent} required>
-              <option value="">Choose a student</option>
-              {#each classroom.students as { id } (id)}
-                <option value={id} disabled={id === secondStudent}>{labels.get(id)}</option>
-              {/each}
-            </select>
-          </label>
-          <label class="field">
-            Second student
-            <select bind:value={secondStudent} required>
-              <option value="">Choose a student</option>
-              {#each classroom.students as { id } (id)}
-                <option value={id} disabled={id === firstStudent}>{labels.get(id)}</option>
-              {/each}
-            </select>
-          </label>
-          <label class="field">
-            Rule
-            <select bind:value={ruleKind}>
-              <option value="together">Must work together</option>
-              <option value="apart">Cannot work together</option>
-            </select>
-          </label>
-          <button class="button primary" type="submit" disabled={!firstStudent || !secondStudent}>Add rule</button>
-        </form>
-        {#if ruleError}<p class="error" role="alert">{ruleError}</p>{/if}
-      {/if}
+    <button class="button secondary open-network" type="button" onclick={() => pairingNetwork.open()}>
+      Open Pairing Network Chart
+    </button>
 
-      {#if classroom.rules.length}
-        <ul class="rule-list">
-          {#each classroom.rules as rule, index (rule.students.join(','))}
-            {@const pair = `${labels.get(rule.students[0])} and ${labels.get(rule.students[1])}`}
-            <li>
-              <div>
-                <strong>{pair}</strong>
-                <span class="field-hint">{rule.kind === 'together' ? 'Must work together' : 'Cannot work together'}</span>
-              </div>
-              <button class="icon-button" type="button" aria-label={`Remove rule for ${pair}`} onclick={() => saveRules(classroom.rules.filter((_, position) => position !== index))}>
-                <Icon name="close" size={16} />
-              </button>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    </section>
+    <label class="theme-setting">
+      <strong>Appearance</strong>
+      <select value={theme} onchange={event => onThemeChange(event.currentTarget.value === 'light' ? 'light' : 'dark')}>
+        <option value="dark">Dark</option>
+        <option value="light">Light</option>
+      </select>
+    </label>
   </div>
 </dialog>
+
+<PairingNetwork bind:this={pairingNetwork} students={classroom.students} rules={classroom.rules} onChange={saveRules} />

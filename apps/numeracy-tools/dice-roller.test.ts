@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { expression, faceLabel, groupOrder, makeRoll, physicalDice, uniformValue } from './src/dice-roller/roll'
-import { meshes, poseFor, visibleSurface } from './src/dice-roller/geometry'
+import { floorHeight, meshes, poseFor, visibleSurface } from './src/dice-roller/geometry'
+import { arrange, createThrow, throwDuration } from './src/dice-roller/throw-motion'
 
 test('one record owns the grouped outcomes, physical dice, and sum', () => {
   const pool = { 4:1, 6:1, 100:1 }
@@ -42,10 +43,12 @@ test('every final orientation presents the committed face or the upper d4 tip', 
         for (const yaw of [-.16, 0, .16]) {
           const pose = poseFor(die, undefined, yaw)
           const surface = visibleSurface(die, undefined, yaw)
+          const heights = mesh.vertices.map(v => floorHeight(pose(v)))
+          const floor = Math.min(...heights)
+          assert.ok(mesh.faces.some(f => f.indices.every(i => Math.abs(heights[i]-floor) < 1e-8)))
           if (sides === 4) {
-            const vertices = mesh.vertices.map(pose)
-            assert.equal(vertices[die.face-1][1], Math.max(...vertices.map(v => v[1])))
-            const topLabel = surface.labels.reduce((a,b) => a.at[1] > b.at[1] ? a : b)
+            assert.equal(heights[die.face-1], Math.max(...heights))
+            const topLabel = surface.labels.find(label => label.primary)!
             assert.equal(topLabel.text, String(value))
           } else {
             const mostVisible = surface.faces.at(-1)!
@@ -78,4 +81,29 @@ test('enforces valid groups, dice counts, and draws at the engine boundary', () 
   assert.equal(full.total, 3000)
   assert.equal(full.outcomes.length, 30)
   assert.equal(physicalDice(full).length, 60)
+})
+
+test('throws make contact with the felt, walls, and other dice before every piece settles', () => {
+  for (const layout of [arrange(850,350,6), arrange(300,200,4), arrange(850,400,30)]) {
+    const sample = createThrow(layout,1)
+    const contacts = new Set<string>()
+    for (let time = 0; time < throwDuration; time += 10) {
+      const { poses, impact } = sample(time)
+      if (impact) contacts.add(impact.surface)
+      assert.ok(poses.every(({x,y,lift}) => Number.isFinite(x) && Number.isFinite(y) && lift >= 0))
+    }
+    assert.deepEqual(contacts, new Set(['wall','felt','die']))
+    const { poses, impact } = sample(throwDuration)
+    assert.equal(impact, undefined)
+    assert.equal(new Set(poses.map(p => p.index)).size, layout.count)
+    for (const [i, pose] of poses.entries()) {
+      const { radius, width, height } = layout
+      assert.ok(pose.x >= radius && pose.x <= width-radius)
+      assert.ok(pose.y >= radius && pose.y <= height-radius-15)
+      assert.equal(pose.lift, 0)
+      assert.ok(pose.spin.every(angle => angle === 0))
+      assert.ok(poses.slice(0,i).every(other => Math.abs(pose.x-other.x) >= 2*radius ||
+        Math.abs(pose.y-other.y) >= 2*radius+10))
+    }
+  }
 })

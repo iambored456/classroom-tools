@@ -1,4 +1,4 @@
-import type { PairingRule } from './classes.ts'
+import type { GroupBy, PairingRule } from './classes.ts'
 import { balanceGradeMix, type GroupingUnit } from './gradeBalance.ts'
 
 type Grouping =
@@ -14,18 +14,39 @@ export function shuffled<T>(items: readonly T[]): T[] {
   return result
 }
 
+export function groupCapacities(students: number, requested: number, groupBy: GroupBy = 'count'): number[] {
+  if (students === 0) return []
+  const amount = Math.min(requested, students)
+
+  if (groupBy === 'size') {
+    const sizes = Array<number>(Math.floor(students / amount)).fill(amount)
+    const remainder = students % amount
+    if (remainder) sizes.push(remainder)
+    return sizes
+  }
+
+  const smallSize = Math.floor(students / amount)
+  const largerGroups = students % amount
+  return Array.from({ length: amount }, (_, i) => smallSize + Number(i < largerGroups))
+}
+
+export function describeCapacities(capacities: readonly number[]): string {
+  if (!capacities.length) return 'No students present'
+  const counts = new Map<number, number>()
+  for (const size of capacities) counts.set(size, (counts.get(size) ?? 0) + 1)
+  return Array.from(counts, ([size, count]) => `${count} ${count === 1 ? 'group' : 'groups'} of ${size}`).join(' · ')
+}
+
 export function makeGroups(
   present: readonly string[],
-  requestedCount: number,
+  requested: number,
   rules: readonly PairingRule[],
   grades?: ReadonlyMap<string, number>,
+  groupBy: GroupBy = 'count',
 ): Grouping {
   if (present.length === 0) return { groups: [] }
 
-  const count = Math.min(requestedCount, present.length)
-  const smallSize = Math.floor(present.length / count)
-  const largerGroups = present.length % count
-  const capacities = Array.from({ length: count }, (_, i) => smallSize + Number(i < largerGroups))
+  const capacities = groupCapacities(present.length, requested, groupBy)
 
   // Build connected components from the active must-work-together rules.
   const parents = new Map(present.map(id => [id, id]))

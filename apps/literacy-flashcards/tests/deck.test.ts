@@ -3,7 +3,7 @@ import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import { cards } from '../src/cards.ts'
 import { eyeWordsCrop } from '../src/artwork.ts'
-import { cardSets, createNonsenseSet, sessionStorageKey, setFromHash } from '../src/sets.ts'
+import { cardSets, createNonsenseSet, createPrimarySpellingSet, sessionStorageKey, setFromHash } from '../src/sets.ts'
 import { nonsenseGroups, normalizeNonsenseSelection } from '../src/nonsense-words.ts'
 import { CARD_COUNT, chooseAnotherCard, createSession, nextCard, previousCard, restoreSession } from '../src/deck.ts'
 
@@ -219,4 +219,26 @@ test('EyeWords progress stays compatible and Heart Words uses a separate key and
   assert.equal(setFromHash('#eyewords')?.id, 'eyewords')
   assert.equal(setFromHash('#heart-words')?.id, 'heart-words')
   assert.equal(setFromHash('#missing-set'), null)
+})
+
+test('Primary Spelling Inventory keeps the original word numbers and progress for each group combination', () => {
+  const ranges = [
+    { id: 'A', first: 1, last: 9 },
+    { id: 'B', first: 10, last: 18 },
+    { id: 'C', first: 19, last: 26 },
+  ] as const
+  const keys = new Set<string>()
+  for (let mask = 1; mask < 8; mask++) {
+    const groups = ranges.filter((_, index) => mask & (1 << index))
+    const ids = groups.map(group => group.id).reverse()
+    const expected = groups.flatMap(({ first, last }) => Array.from({ length: last - first + 1 }, (_, i) => first + i))
+    const set = createPrimarySpellingSet(ids)
+    assert.deepEqual(set.cards.map(card => card.id), expected)
+    const key = sessionStorageKey(set.id, ids)
+    assert.equal(key, sessionStorageKey(set.id, [...ids].reverse()))
+    keys.add(key)
+  }
+  assert.equal(keys.size, 7)
+  assert.equal(createPrimarySpellingSet([]).cards.length, 0)
+  assert.equal(sessionStorageKey('primary-spelling-inventory', ['A', 'B', 'C']), 'literacy-flashcards.primary-spelling-inventory.v1')
 })

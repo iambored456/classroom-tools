@@ -1,15 +1,17 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte'
-  import { arrange, drawTray, throwDuration } from './tray'
+  import { drawTray } from './tray'
+  import { arrange, createThrow, restingPoses, throwDuration, type Impact } from './throw-motion'
   import { dieCaption, faceLabel, physicalDice, type Roll } from './roll'
 
-  let { record, moving, settle }: { record: Roll | null; moving: boolean; settle: (id: number) => void } = $props()
+  let { record, moving, settle, onImpact }: { record: Roll | null; moving: boolean; settle: (id: number) => void; onImpact: (strength: number, surface: Impact['surface']) => void } = $props()
   let board: HTMLDivElement, canvas: HTMLCanvasElement
   let context = $state.raw<CanvasRenderingContext2D | null>(null)
   let width = $state(0), height = $state(0)
   let dice = $derived(record ? physicalDice(record) : [])
   let compact = $derived(!context || (dice.length > 0 && arrange(width, height, dice.length).radius < 23))
-  let start = 0, lastId = -1
+  let start = 0, lastId = -1, lastRenderedTime = 0
+  let flight: { width: number; height: number; sample: ReturnType<typeof createThrow> } | undefined
 
   onMount(() => {
     function connect() {
@@ -43,20 +45,36 @@
     const pixelRatio = Math.min(window.devicePixelRatio || 1, 2)
     canvas.width = Math.round(w * pixelRatio)
     canvas.height = Math.round(h * pixelRatio)
-    if (roll.id !== lastId) { lastId = roll.id; start = performance.now() }
+    if (roll.id !== lastId) {
+      lastId = roll.id
+      start = performance.now()
+      lastRenderedTime = 0
+      flight = undefined
+    }
+    const layout = arrange(w,h,pieces.length)
+    if (flight?.width !== w || flight.height !== h) {
+      flight = animate ? { width: w, height: h, sample: createThrow(layout,roll.id) } : undefined
+      flight?.sample(lastRenderedTime) // Catch up after resize without replaying impacts.
+    }
+    const sample = flight?.sample
+    const captionWidth = Math.min((w-24)/layout.columns-4, layout.radius*2.35)
+    const staticPoses = sample ? [] : restingPoses(layout,roll.id)
     let frame = 0
     function paint(now: number) {
       if (!ctx || !roll) return
-      const t = animate ? Math.min(1, (now-start)/throwDuration) : 1
+      const time = animate ? Math.min(throwDuration, now-start) : throwDuration
       try {
+        const frame = sample?.(time)
         ctx.setTransform(pixelRatio,0,0,pixelRatio,0,0)
-        drawTray(ctx, w, h, pieces, roll.id, t)
+        drawTray(ctx,w,h,layout.radius,pieces,frame?.poses ?? staticPoses,time === throwDuration,captionWidth)
+        lastRenderedTime = time
+        if (animate && frame?.impact) onImpact(frame.impact.strength, frame.impact.surface)
       } catch {
         context = null
         settle(roll.id)
         return
       }
-      if (t < 1) frame = requestAnimationFrame(paint)
+      if (time < throwDuration) frame = requestAnimationFrame(paint)
       else if (animate) settle(roll.id)
     }
     untrack(() => paint(performance.now()))

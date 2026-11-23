@@ -47,6 +47,8 @@ function solid(points: Vec[]): Solid {
           const tip = indices.reduce((p, q) => length(sub(vertices[p], center)) > length(sub(vertices[q], center)) ? p : q)
           up = unit(sub(vertices[tip], center))
         }
+        // Orient the lettering along the long axis of the kite so its long axis lies across the tray.
+        if (indices.length === 4 && points.length !== 8) up = unit(cross(up, normal))
         const right = unit(cross(up, normal))
         const clearance = Math.min(...indices.map((idx, n) => {
           const edge = unit(sub(vertices[indices[(n+1) % indices.length]], vertices[idx]))
@@ -88,6 +90,11 @@ const palettes: Record<PhysicalDie['sides'] | 'tens' | 'units', Vec> = {
   12: [255,165,139], 20: [249,161,200], tens: [159,228,227], units: [227,243,192],
 }
 
+// Orthographic camera looking down from 75 degrees above the felt.
+const tilt = Math.PI / 12
+export const floorUp: Vec = [0, Math.sin(tilt), Math.cos(tilt)]
+export const floorHeight = (v: Vec) => dot(v, floorUp)
+
 export function poseFor(die: PhysicalDie, spin: Vec = [0,0,0], yaw = 0) {
   const mesh = meshes[die.sides]
   const chosen = mesh.faces[die.face-1]
@@ -96,19 +103,18 @@ export function poseFor(die: PhysicalDie, spin: Vec = [0,0,0], yaw = 0) {
   const baseCorner = mesh.vertices[die.face % mesh.vertices.length]
   const right = die.sides === 4 ? unit(cross(baseCorner, front)) : chosen.right
   const up = cross(front, right)
-  const pitch = (die.sides === 4 ? -.96 : die.sides === 20 ? -.18 : -.32) + spin[0]
-  const turn = (die.sides === 4 ? 0 : die.sides === 20 ? .16 : .27) + spin[1]
-  const twist = yaw + spin[2]
+  const [pitch, turn, twist] = spin
   const cx = Math.cos(pitch), sx = Math.sin(pitch), cy = Math.cos(turn), sy = Math.sin(turn)
   const cz = Math.cos(twist), sz = Math.sin(twist)
-  const cornerAngle = die.sides === 4 ? .41 : 0
+  const cornerAngle = yaw + (die.sides === 4 ? .41 : 0)
   const ca = Math.cos(cornerAngle), sa = Math.sin(cornerAngle)
   return (v: Vec): Vec => {
     const vx = dot(v, right), vy = dot(v, up), z = dot(v, front)
     const x = vx*ca - vy*sa, y = vx*sa + vy*ca
     const py = y*cx-z*sx, pz = y*sx+z*cx
     const px = x*cy+pz*sy
-    return [px*cz-py*sz, px*sz+py*cz, -x*sy+pz*cy]
+    const horizontal = px*cz-py*sz, depth = px*sz+py*cz, height = -x*sy+pz*cy
+    return [horizontal, depth*floorUp[2]+height*floorUp[1], height*floorUp[2]-depth*floorUp[1]]
   }
 }
 
@@ -129,7 +135,7 @@ export function visibleSurface(die: PhysicalDie, spin?: Vec, yaw = 0) {
     // visible adjacent face, so the upright tip always reads its own value.
     for (const [i, vertex] of vertices.entries()) {
       const side = faces.filter(f => f.face.indices.includes(i)).at(-1)
-      const primary = vertices.every(v => vertex[1] >= v[1])
+      const primary = vertices.every(v => floorHeight(vertex) >= floorHeight(v))
       if (side) labels.push({ at: add(scale(vertex, .57), scale(pose(side.face.center), .43)),
         right: [1,0,0], up: [0,1,0], size: primary ? .37 : .22, text: String(i+1), primary })
     }
@@ -141,5 +147,5 @@ export function visibleSurface(die: PhysicalDie, spin?: Vec, yaw = 0) {
         size: face.textSize * (primary ? 1 : .64), text: faceLabel(die, index+1), primary })
     }
   }
-  return { faces, labels }
+  return { faces, labels, vertices }
 }

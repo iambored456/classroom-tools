@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { makeGroups } from '../src/groups.ts'
+import { describeCapacities, groupCapacities, makeGroups } from '../src/groups.ts'
 import type { PairingRule } from '../src/classes.ts'
 
 test('places every present student once in balanced groups while honoring transitive pairing rules', () => {
@@ -36,6 +36,30 @@ test('distinguishes a contradictory rule from a grouping that needs more room', 
 test('reduces the group count to the number of students present', () => {
   assert.deepEqual(makeGroups([], 4, []), { groups: [] })
   assert.deepEqual(makeGroups(['a'], 4, []), { groups: [['a']] })
+})
+
+test('previews even groups by count or a final smaller group by size', () => {
+  const byCount = groupCapacities(17, 4, 'count')
+  assert.deepEqual(byCount, [5, 4, 4, 4])
+  assert.equal(describeCapacities(byCount), '1 group of 5 · 3 groups of 4')
+  const bySize = groupCapacities(17, 5, 'size')
+  assert.deepEqual(bySize, [5, 5, 5, 2])
+  assert.equal(describeCapacities(bySize), '3 groups of 5 · 1 group of 2')
+  assert.deepEqual(groupCapacities(3, 5, 'size'), [3])
+  assert.equal(describeCapacities(groupCapacities(0, 5, 'size')), 'No students present')
+})
+
+test('uses exact sizes and a remainder while still honoring rules', () => {
+  const students = Array.from({ length: 9 }, (_, index) => String(index))
+  const result = makeGroups(students, 4, [
+    { kind: 'together', students: ['0', '1'] },
+    { kind: 'apart', students: ['1', '2'] },
+  ], undefined, 'size')
+  assert.ok('groups' in result)
+  assert.deepEqual(result.groups.map(group => group.length).sort(), [1, 4, 4])
+  assert.deepEqual(result.groups.flat().sort(), students)
+  const linked = result.groups.find(group => group.includes('0'))
+  assert.ok(linked?.includes('1') && !linked.includes('2'))
 })
 
 test('distributes high, middle, and low marks across groups and ignores an absent grade', () => {

@@ -2,9 +2,9 @@
   import { exitDoorPath } from '../../../packages/navigation-icons/index'
   import { onMount, tick } from 'svelte'
   import { qrShare } from '@classroom-tools/qr-share'
-  import { cardSets, cardImage, createNonsenseSet, sessionStorageKey, setFromHash } from './sets'
-  import type { CardSet, CardSetId } from './sets'
-  import { chooseAnotherCard, createSession, nextCard, previousCard, restoreSession } from './deck'
+  import { cardSets, cardImage, createNonsenseSet, createPrimarySpellingSet, sessionStorageKey, setFromHash, spellingInventories } from './sets'
+  import type { CardSet, CardSetId, Flashcard } from './sets'
+  import { chooseAnotherCard, createOrderedSession, createSession, nextCard, previousCard, restoreSession } from './deck'
   import type { DeckSession } from './deck'
   import { createTransitionQueue } from './transitions'
   import type { CardTransition } from './transitions'
@@ -12,17 +12,21 @@
   import { eyeWordsCrop, heartWordsCrop } from './artwork'
   import { nonsenseGroups, nonsenseCards, normalizeNonsenseSelection } from './nonsense-words'
   import type { NonsenseGroupId } from './nonsense-words'
+  import { allPrimarySpellingGroupIds, normalizePrimarySpellingSelection, primarySpellingCardsForGroups, primarySpellingGroups } from './primary-spelling-inventory'
+  import type { PrimarySpellingGroupId } from './primary-spelling-inventory'
 
   type CardAction = 'flip' | 'next' | 'another' | 'back'
 
   const themeKey = 'literacy-flashcards.dark-mode'
   const nonsenseSelectionKey = 'literacy-flashcards.nonsense-words.selection.v1'
+  const primarySpellingSelectionKey = 'literacy-flashcards.primary-spelling-inventory.selection.v1'
   let activeSetId = $state<CardSetId>('eyewords')
   let nonsenseIds = $state<NonsenseGroupId[]>(['A'])
   let draftNonsenseIds = $state<NonsenseGroupId[]>(['A'])
-  let sessions = $state<Record<string, DeckSession>>(Object.fromEntries(
-    cardSets.map(set => [sessionStorageKey(set.id), createSession(set.cards.length)]),
-  ))
+  let primarySpellingIds = $state<PrimarySpellingGroupId[]>([...allPrimarySpellingGroupIds])
+  let draftPrimarySpellingIds = $state<PrimarySpellingGroupId[]>([])
+  let primarySpellingGroupsOpen = $state(false)
+  let sessions = $state<Record<string, DeckSession>>({})
   let screen = $state<'sets' | 'deck'>('sets')
   let darkMode = $state(true)
   let flipped = $state(false)
@@ -40,15 +44,26 @@
   let helpButton = $state<HTMLButtonElement>(null!)
   let nonsenseDialog = $state<HTMLDialogElement>(null!)
   let nonsenseButton = $state<HTMLButtonElement>(null!)
+  let inventoryDialog = $state<HTMLDialogElement>(null!)
+  let inventoryButton = $state<HTMLButtonElement>(null!)
   const nonsenseSet = $derived(createNonsenseSet(nonsenseIds))
-  const displaySets = $derived(cardSets.map(set => set.id === 'nonsense-words' ? nonsenseSet : set))
+  const primarySpellingSet = $derived(createPrimarySpellingSet(primarySpellingIds))
+  const displaySets = $derived(cardSets.map(set => {
+    if (set.id === 'nonsense-words') return nonsenseSet
+    if (set.id === 'primary-spelling-inventory') return primarySpellingSet
+    return set
+  }))
+  const landingSets = $derived(displaySets.filter(set => set.frontKind !== 'picture'))
   const draftWordCount = $derived(nonsenseCards(draftNonsenseIds).length)
+  const draftSpellingCount = $derived(primarySpellingCardsForGroups(draftPrimarySpellingIds).length)
   const activeSet = $derived(displaySets.find(set => set.id === activeSetId)!)
-  const session = $derived(sessions[sessionStorageKey(activeSetId, nonsenseIds)])
+  const isInventory = $derived(activeSet.frontKind === 'picture')
+  const activeSessionKey = $derived(deckSessionKey(activeSetId))
+  const session = $derived(sessions[activeSessionKey])
   const cardCount = $derived(activeSet.cards.length)
-  const currentId = $derived(session.order[session.position])
-  const currentCard = $derived(activeSet.cards[currentId - 1])
-  const complete = $derived(session.position === cardCount)
+  const currentId = $derived(session?.order[session.position])
+  const currentCard = $derived(currentId ? activeSet.cards[currentId - 1] : undefined)
+  const complete = $derived(session?.position === cardCount)
   const hubUrl = import.meta.env.DEV
     ? `${window.location.protocol}//${window.location.hostname}:5173/`
     : new URL('../', new URL(import.meta.env.BASE_URL, window.location.origin)).pathname
@@ -107,22 +122,27 @@
     })
   }, () => { notice = 'Card navigation couldn’t finish. Please try again.' })
 
-  function saveSession(setId: CardSetId, updated: DeckSession) {
-    const key = sessionStorageKey(setId, nonsenseIds)
+  function freshSession(set: CardSet) {
+    return set.frontKind === 'picture' ? createOrderedSession(set.cards.length) : createSession(set.cards.length)
+  }
+
+  function deckSessionKey(setId: CardSetId) {
+    return sessionStorageKey(setId, setId === 'primary-spelling-inventory' ? primarySpellingIds : nonsenseIds)
+  }
+
+  function saveSession(key: string, updated: DeckSession) {
     sessions[key] = updated
     try { localStorage.setItem(key, JSON.stringify(updated)) }
     catch { storageUnavailable = true }
   }
 
-  function loadSession(set: CardSet, ids = nonsenseIds) {
+  function loadSession(set: CardSet, ids: readonly string[]) {
     const key = sessionStorageKey(set.id, ids)
     if (sessions[key]) return
     let stored: string | null = null
     try { stored = localStorage.getItem(key) }
     catch { storageUnavailable = true }
-    sessions[key] = restoreSession(stored, set.cards.length) ?? createSession(set.cards.length)
-    try { localStorage.setItem(key, JSON.stringify(sessions[key])) }
-    catch { storageUnavailable = true }
+    saveSession(key, restoreSession(stored, set.cards.length) ?? freshSession(set))
   }
 
   function showNonsensePicker(button: HTMLButtonElement) {
@@ -140,6 +160,27 @@
     catch { storageUnavailable = true }
     nonsenseDialog.close()
     await openDeck('nonsense-words')
+  }
+
+  function showInventoryPicker() {
+    draftPrimarySpellingIds = [...primarySpellingIds]
+    primarySpellingGroupsOpen = false
+    inventoryDialog.showModal()
+  }
+
+  function startInventory(setId: CardSetId) {
+    inventoryDialog.close()
+    return openDeck(setId)
+  }
+
+  function startPrimarySpelling() {
+    const selected = normalizePrimarySpellingSelection(draftPrimarySpellingIds)
+    if (!selected.length) return
+    loadSession(createPrimarySpellingSet(selected), selected)
+    primarySpellingIds = selected
+    try { localStorage.setItem(primarySpellingSelectionKey, JSON.stringify(selected)) }
+    catch { storageUnavailable = true }
+    return startInventory('primary-spelling-inventory')
   }
 
   function setScreenFromHash() {
@@ -178,7 +219,7 @@
 
   function restart() {
     navigation.cancel()
-    saveSession(activeSetId, createSession(cardCount))
+    saveSession(activeSessionKey, freshSession(activeSet))
     flipped = false
     imageFailed = false
     restartConfirm = false
@@ -208,8 +249,8 @@
 
     if ((action === 'back' && session.position === 0) ||
       (action !== 'back' && complete) ||
-      (action === 'another' && session.position >= cardCount - 1)) return
-    const setId = activeSetId
+      (action === 'another' && (isInventory || session.position >= cardCount - 1))) return
+    const key = activeSessionKey
     const updated = action === 'back' ? previousCard(session)
       : action === 'another' ? chooseAnotherCard(session) : nextCard(session)
     try {
@@ -218,7 +259,7 @@
         queuedId = currentId ?? null
         queuedFlipped = flipped
         returning = true
-        saveSession(setId, updated)
+        saveSession(key, updated)
         flipped = false
         imageFailed = false
         await tick()
@@ -237,7 +278,7 @@
           { transform: 'translateX(-118vw) rotate(-8deg)', opacity: 0 },
         ], 520)
         if (transition.cancelled) return
-        saveSession(setId, updated)
+        saveSession(key, updated)
         flipped = false
         imageFailed = false
         await tick()
@@ -253,6 +294,14 @@
   function advance(kind: 'another' | 'next') { navigation.enqueue(kind) }
   function goBack() { navigation.enqueue('back') }
 
+  function flipLabel(card: Flashcard) {
+    const content = flipped ? card.sentence ?? `${card.word}.`
+      : isInventory ? card.pictureDescription : `${card.word}.`
+    const side = flipped ? activeSet.backLabel : activeSet.frontLabel
+    const hint = flipped ? activeSet.returnHint : activeSet.revealHint
+    return `${content ? `${content} ` : ''}${side}. ${hint}.`
+  }
+
   async function toggleFullscreen() {
     try {
       if (document.fullscreenElement) await document.exitFullscreen()
@@ -263,7 +312,7 @@
 
   function onKeydown(event: KeyboardEvent) {
     const target = event.target as HTMLElement
-    if (screen !== 'deck' || helpDialog?.open || nonsenseDialog?.open || event.ctrlKey || event.metaKey || event.altKey ||
+    if (screen !== 'deck' || helpDialog?.open || nonsenseDialog?.open || inventoryDialog?.open || event.ctrlKey || event.metaKey || event.altKey ||
       target.closest('input, select, textarea, dialog, [contenteditable="true"]')) return
     if (event.repeat && event.code !== 'ArrowRight' && event.code !== 'ArrowLeft') return
     if (event.code === 'Space' && activeSet.flippable && !target.closest('button, a')) { event.preventDefault(); void flipCard() }
@@ -277,11 +326,17 @@
       const selected = normalizeNonsenseSelection(Array.isArray(savedSelection) ? savedSelection : [])
       if (selected.length) nonsenseIds = selected
     } catch { /* Invalid saved choices fall back to Set A. */ }
+    try {
+      const savedSelection = JSON.parse(localStorage.getItem(primarySpellingSelectionKey) ?? 'null')
+      const selected = normalizePrimarySpellingSelection(Array.isArray(savedSelection) ? savedSelection : [])
+      if (selected.length) primarySpellingIds = selected
+    } catch { /* Invalid saved choices fall back to the full inventory. */ }
     for (const set of displaySets) {
+      const key = deckSessionKey(set.id)
       let stored: string | null = null
-      try { stored = localStorage.getItem(sessionStorageKey(set.id, nonsenseIds)) }
+      try { stored = localStorage.getItem(key) }
       catch { storageUnavailable = true }
-      saveSession(set.id, restoreSession(stored, set.cards.length) ?? createSession(set.cards.length))
+      saveSession(key, restoreSession(stored, set.cards.length) ?? freshSession(set))
     }
     try {
       darkMode = localStorage.getItem(themeKey) !== 'false'
@@ -292,7 +347,7 @@
 
   $effect(() => {
     if (!currentId || screen !== 'deck' || activeSet.frontKind === 'text') return
-    if (activeSet.flippable) {
+    if (activeSet.frontKind === 'image' || activeSet.frontKind === 'symbols') {
       const back = new Image()
       back.src = cardImage(activeSet, currentId, 'back')
     }
@@ -306,9 +361,18 @@
 
 {#snippet cardFace(id: number, showBack: boolean, failed: boolean, reportError: boolean)}
   {@const card = activeSet.cards[id - 1]}
-  <span class="card-label"><span>{activeSet.name}</span><span>{showBack ? activeSet.backLabel : activeSet.frontLabel}</span></span>
-  {#if activeSet.frontKind === 'text'}
-    <span class="nonsense-word" style={`--word-length: ${Math.max(card.word.length, 3)}`}>{card.word}</span>
+  {#if !isInventory}
+    <span class="card-label"><span>{activeSet.name}</span><span>{showBack ? activeSet.backLabel : activeSet.frontLabel}</span></span>
+  {/if}
+  {#if activeSet.frontKind === 'text' || (isInventory && showBack)}
+    <span class="card-word" style={`--word-length: ${Math.max(card.word.length, 3)}`}>{card.word}</span>
+  {:else if isInventory}
+    {#if failed}
+      <span class="image-fallback">Picture unavailable</span>
+    {:else}
+      <img src={cardImage(activeSet, id, 'front')} alt={card.pictureDescription ?? ''}
+        onerror={() => { if (reportError) imageFailed = true }} draggable="false" />
+    {/if}
   {:else if activeSet.frontKind === 'symbols' && showBack}
     <span class="sentence">{card.sentence ?? card.word}</span>
   {:else if failed}
@@ -347,8 +411,8 @@
     <main class="sets-main">
       <h1>Literacy Tools</h1>
       <div class="set-grid" use:fitCards>
-        {#each displaySets as set (set.id)}
-          {@const progress = sessions[sessionStorageKey(set.id, nonsenseIds)]?.position ?? 0}
+        {#each landingSets as set (set.id)}
+          {@const progress = sessions[deckSessionKey(set.id)]?.position ?? 0}
           <button class="set-card" onclick={(event) => set.id === 'nonsense-words' ? showNonsensePicker(event.currentTarget) : openDeck(set.id)}
             aria-label={set.id === 'nonsense-words' ? 'Nonsense Words. Choose sets A, B, C, and D.' : `Open ${set.name}. ${progress} of ${set.cards.length} cards completed.`}
             aria-haspopup={set.id === 'nonsense-words' ? 'dialog' : undefined}>
@@ -376,6 +440,15 @@
             </span>
           </button>
         {/each}
+        <button class="set-card" bind:this={inventoryButton} onclick={showInventoryPicker} aria-haspopup="dialog">
+          <span class="set-preview" style={`--preview-background: ${spellingInventories[0].previewBackground}`}>
+            <img src={cardImage(spellingInventories[0], 1, 'front')} alt="" />
+          </span>
+          <span class="set-copy">
+            <span class="set-title">Spelling Inventories <span aria-hidden="true">↗</span></span>
+            <span class="set-bottom">Flip pictures to reveal their spelling</span>
+          </span>
+        </button>
         <a class="set-card" href={`${hubUrl}blending-board/`} aria-label="Open Blending Board">
           <span class="set-preview" style="--preview-background: #d7ebf0">
             <svg class="card-art" width="960" height="600" viewBox="0 0 960 600" aria-hidden="true">
@@ -408,7 +481,11 @@
       <button class="icon-button" onclick={returnToSets} disabled={busy} aria-label="Return to card sets" title="Return to card sets">
         <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d={exitDoorPath} /></svg>
       </button>
-      <div class="active-set-heading"><h1>{activeSet.name}</h1><span>{session.position}/{cardCount} completed</span></div>
+      <div class="active-set-heading">
+        <h1>{activeSet.name}</h1>
+        <span>{session.position}/{cardCount} completed{#if activeSetId === 'primary-spelling-inventory' && primarySpellingIds.length < allPrimarySpellingGroupIds.length}
+          · {primarySpellingIds.length === 1 ? 'Group' : 'Groups'} {primarySpellingIds.join(', ')}{/if}</span>
+      </div>
       <div class="header-actions">
         <button class="icon-button" bind:this={helpButton} onclick={showHelp} disabled={busy} aria-label="Help and settings" title="Help and settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 2-2.5 2-2.5 4M12 16.5v.1" /></svg></button>
         <button class="icon-button" type="button" title="Show QR code" use:qrShare={{ app: 'literacy-flashcards', title: activeSet.name, hash: activeSetId }}></button>
@@ -423,20 +500,19 @@
           <p class="eyebrow">{activeSet.name} · Set complete</p>
           <h2>{cardCount} cards.<br />Well done!</h2>
           <p>You’ve practised every card in this set.</p>
-          <button class="primary-button" onclick={restart}>Shuffle and practise again <span aria-hidden="true">↻</span></button>
+          <button class="primary-button" onclick={restart}>{isInventory ? 'Practise again' : 'Shuffle and practise again'} <span aria-hidden="true">↻</span></button>
           <button class="text-button" onclick={returnToSets}>Back to card sets</button>
         </section>
-      {:else if currentCard}
+      {:else if currentId && currentCard}
         <div class="card-stack" aria-busy={busy}>
           {#if queuedId}
-            <div class="flashcard underlay" class:single-sided={!activeSet.flippable} class:returning aria-hidden="true">
+            <div class="flashcard underlay" class:single-sided={!activeSet.flippable} class:inventory-card={isInventory} class:returning aria-hidden="true">
               {@render cardFace(queuedId, queuedFlipped, false, false)}
             </div>
           {/if}
           {#if activeSet.flippable}
-            <button class="flashcard" class:cue-side={flipped} bind:this={cardElement} onclick={flipCard} disabled={busy}
-              aria-label={`${flipped && currentCard.sentence ? currentCard.sentence : `${currentCard.word}.`} ${flipped ? activeSet.backLabel : activeSet.frontLabel}. ${flipped ? activeSet.returnHint : activeSet.revealHint}.`}
-              aria-pressed={flipped}>
+            <button class="flashcard" class:cue-side={flipped} class:inventory-card={isInventory} bind:this={cardElement} onclick={flipCard} disabled={busy}
+              aria-label={flipLabel(currentCard)} aria-pressed={flipped}>
               {@render cardFace(currentId, flipped, imageFailed, true)}
             </button>
           {:else}
@@ -446,8 +522,10 @@
           {/if}
         </div>
         <div class="deck-footer">
-          <div class="question-controls">
-            <button class="secondary-button" disabled={!busy && session.position >= cardCount - 1} onclick={() => advance('another')}>Reshuffle</button>
+          <div class="question-controls" class:inventory-controls={isInventory}>
+            {#if !isInventory}
+              <button class="secondary-button" disabled={!busy && session.position >= cardCount - 1} onclick={() => advance('another')}>Reshuffle</button>
+            {/if}
             <button class="primary-button" onclick={() => advance('next')}>Next</button>
           </div>
           <p class="keyboard-hint">{#if activeSet.flippable}Space to flip <span>·</span>{/if} ← previous card <span>·</span> → next card</p>
@@ -459,6 +537,42 @@
   {#if notice}<button class="status-notice" onclick={() => notice = ''} aria-label={`${notice} Dismiss.`}>{notice} ×</button>{/if}
   <span class="sr-only" aria-live="polite">{screen === 'deck' ? complete ? `Set complete. All ${cardCount} cards practised.` : `Card ${session.position + 1} of ${cardCount}. ${flipped ? activeSet.backLabel : activeSet.frontLabel}.` : ''}</span>
 </div>
+
+<dialog bind:this={inventoryDialog} class:light-dialog={!darkMode}
+  aria-labelledby="inventory-picker-title" aria-describedby="inventory-picker-description"
+  onclose={() => { if (screen === 'sets' && inventoryButton?.isConnected) inventoryButton.focus() }}>
+  <div class="dialog-heading">
+    <h2 id="inventory-picker-title">Spelling Inventories</h2>
+    <button class="icon-button" aria-label="Close inventory picker" onclick={() => inventoryDialog.close()}>×</button>
+  </div>
+  <p id="inventory-picker-description">Which spelling inventory would you like to use?</p>
+  <div class="inventory-options">
+    {#each spellingInventories as inventory (inventory.id)}
+      {#if inventory.id === 'primary-spelling-inventory'}
+        <details bind:open={primarySpellingGroupsOpen} class="inventory-groups">
+          <summary class="secondary-button">{inventory.name}</summary>
+          <fieldset>
+            <legend>Choose groups</legend>
+            {#each primarySpellingGroups as group (group.id)}
+              <label class="inventory-group-choice">
+                <input type="checkbox" bind:group={draftPrimarySpellingIds} value={group.id} />
+                <span>Group {group.id}</span>
+                <span class="inventory-group-range">Words {group.first}–{group.last}</span>
+              </label>
+            {/each}
+          </fieldset>
+          <button class="primary-button" onclick={startPrimarySpelling} disabled={!draftSpellingCount}>
+            {draftSpellingCount ? `Practise ${draftSpellingCount} cards` : 'Choose a group to practise'}
+          </button>
+        </details>
+      {:else}
+        <button class="secondary-button" onclick={() => startInventory(inventory.id)}>
+          {inventory.name} · {inventory.cards.length} cards
+        </button>
+      {/if}
+    {/each}
+  </div>
+</dialog>
 
 <dialog bind:this={nonsenseDialog} class="nonsense-picker" class:light-dialog={!darkMode}
   aria-labelledby="nonsense-picker-title" aria-describedby="nonsense-picker-description"
@@ -505,15 +619,21 @@
 <dialog bind:this={helpDialog} class:light-dialog={!darkMode} onclose={() => helpButton?.focus()}>
   <div class="dialog-heading"><h2>Help & settings</h2><button class="icon-button" aria-label="Close help" onclick={() => helpDialog.close()}>×</button></div>
   <p>{activeSet.instructions}</p>
-  <dl><dt>Next</dt><dd>Marks this card complete and draws a new one.</dd><dt>Reshuffle</dt><dd>Draws a different card. This one stays in the deck for later.</dd><dt>Previous card (←)</dt><dd>Returns to the last completed card and marks it incomplete. Press again to go further back.</dd></dl>
-  <p class="help-note">Completed cards won’t repeat. Your shuffled deck and progress are saved on this device.</p>
+  <dl>
+    <dt>Next</dt><dd>Marks this card complete and opens the next card.</dd>
+    {#if !isInventory}
+      <dt>Reshuffle</dt><dd>Draws a different card. This one stays in the deck for later.</dd>
+    {/if}
+    <dt>Previous card (←)</dt><dd>Returns to the last completed card and marks it incomplete. Press again to go further back.</dd>
+  </dl>
+  <p class="help-note">{activeSetId === 'primary-spelling-inventory' ? 'Progress is saved separately on this device for each combination of groups.' : isInventory ? 'Your place in the inventory is saved on this device.' : 'Completed cards won’t repeat. Your shuffled deck and progress are saved on this device.'}</p>
   <label class="theme-setting">Dark mode<input type="checkbox" checked={darkMode} onchange={toggleTheme} /></label>
   <div class="restart-setting">
     {#if restartConfirm}
       <p>Restart {activeSet.name}? Your completed count will return to 0.</p>
       <div class="restart-actions"><button class="secondary-button" onclick={() => restartConfirm = false}>Keep progress</button><button class="primary-button" onclick={restart}>Restart set</button></div>
     {:else}
-      <button class="secondary-button" onclick={() => restartConfirm = true}>Restart and shuffle set</button>
+      <button class="secondary-button" onclick={() => restartConfirm = true}>{isInventory ? 'Restart inventory' : 'Restart and shuffle set'}</button>
     {/if}
   </div>
   <p class="source-credit">{activeSet.credit}</p>

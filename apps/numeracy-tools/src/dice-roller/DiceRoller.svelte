@@ -19,7 +19,7 @@
   import DieIcon from './DieIcon.svelte'
   import { descriptions, expression, groupOrder, makeRoll, percentile, pickerOrder,
     poolLimit, poolSize, type Sides } from './roll'
-  import { throwDuration } from './tray'
+  import { throwDuration, type Impact } from './throw-motion'
   import './roller.css'
 
   let count = $derived(poolSize(draft))
@@ -49,21 +49,25 @@
     } catch { /* The visual roll works independently of audio support. */ }
   }
 
-  function clatter() {
-    if (!sound || audio?.state !== 'running') return
+  let hadContact = false
+  let lastClack = -Infinity
+  function clatter(strength: number, surface: Impact['surface'] = 'felt') {
+    hadContact = true
+    if (!sound || document.hidden || audio?.state !== 'running') return
     const ctx = audio
-    for (const [i, pitch] of [410, 305, 485].entries()) {
-      const t = ctx.currentTime + i*.044
-      const tone = ctx.createOscillator(), gain = ctx.createGain()
-      tone.type = 'triangle'
-      tone.frequency.setValueAtTime(pitch, t)
-      tone.frequency.exponentialRampToValueAtTime(pitch*.42, t+.043)
-      gain.gain.setValueAtTime(.075/(i+1), t)
-      gain.gain.exponentialRampToValueAtTime(.0001, t+.05)
-      tone.connect(gain).connect(ctx.destination)
-      tone.onended = () => { tone.disconnect(); gain.disconnect() }
-      tone.start(t); tone.stop(t+.055)
-    }
+    const t = ctx.currentTime
+    if (t-lastClack < .045) return
+    lastClack = t
+    const pitch = { felt: 290, wall: 420, die: 540 }[surface] + Math.random()*110
+    const tone = ctx.createOscillator(), gain = ctx.createGain()
+    tone.type = 'triangle'
+    tone.frequency.setValueAtTime(pitch, t)
+    tone.frequency.exponentialRampToValueAtTime(pitch*.42, t+.043)
+    gain.gain.setValueAtTime(.11*strength, t)
+    gain.gain.exponentialRampToValueAtTime(.0001, t+.05)
+    tone.connect(gain).connect(ctx.destination)
+    tone.onended = () => { tone.disconnect(); gain.disconnect() }
+    tone.start(t); tone.stop(t+.055)
   }
 
   function settle(id: number, interactive = true) {
@@ -75,7 +79,7 @@
     history = [roll, ...history].slice(0,50)
     announcement = 'Roll ' + id + '. Total ' + roll.total + '.'
     if (!interactive) return
-    if (!document.hidden) clatter()
+    if (!hadContact) clatter(.65)
     if (focusOnSettle) {
       focusOnSettle = false
       void tick().then(() => againButton?.focus({preventScroll: true}))
@@ -88,6 +92,7 @@
     const record = makeRoll(pool, ++sequence)
     focusOnSettle = event.detail === 0
     enableAudio()
+    hadContact = false
     previous = record.pool
     draft = {}
     pending = record
@@ -133,7 +138,7 @@
         <h2 id="tray-heading" bind:this={trayHeading}>Rolling tray</h2>
         <button class="quiet" disabled={!current || !!pending} onclick={() => { current = null }}>Clear tray</button>
       </div>
-      <DiceTray record={pending ?? current} moving={!!pending} {settle} />
+      <DiceTray record={pending ?? current} moving={!!pending} {settle} onImpact={clatter} />
       <div class="readout" aria-label="Roll result">
         <div class="total-block"><span>Total</span><strong>{pending || !current ? '—' : current.total}</strong></div>
         <div class="arithmetic">

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { previewGrades } from '../src/grades.ts'
+import { hasGradeColumns, previewGradedRoster, previewGrades } from '../src/grades.ts'
 
 const roster = [
   { id: 'a', name: 'Avery Park' },
@@ -24,4 +24,31 @@ test('flags duplicate, unknown, and invalid rows without saving a conflicting ma
   assert.match(issues.join('\n'), /Rows 1 and 2/)
   assert.match(issues.join('\n'), /wasn’t found/)
   assert.match(issues.join('\n'), /0 to 100/)
+})
+
+test('detects a pasted Markdown roster with bold grades and keeps the first student row', () => {
+  const table = [
+    '| Jane Doe | **95%** |',
+    '| -------- | :-----: |',
+    '| Alex Park | **66%** |',
+    '| Avery Park | **100%** |',
+  ].join('\r\n')
+  assert.equal(hasGradeColumns(table), true)
+  assert.equal(hasGradeColumns('| Jane | Doe |\n| Alex | Park |'), false)
+  assert.deepEqual(previewGradedRoster(table), {
+    students: [
+      { name: 'Jane Doe', grade: 95 },
+      { name: 'Alex Park', grade: 66 },
+      { name: 'Avery Park', grade: 100 },
+    ],
+    matchedRows: 3,
+    issues: [],
+  })
+})
+
+test('matches extra marks against a draft roster and keeps its other marks', () => {
+  const draft = [{ name: 'Jane Doe', grade: 92 }, { name: 'Alex Park' }, { name: 'Ivy Lee', grade: 80 }]
+  const { students, issues } = previewGradedRoster('Park,66\nLee,', draft)
+  assert.deepEqual(students, [{ name: 'Jane Doe', grade: 92 }, { name: 'Alex Park', grade: 66 }, { name: 'Ivy Lee', grade: undefined }])
+  assert.deepEqual(issues, [])
 })
