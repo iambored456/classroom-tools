@@ -4,9 +4,11 @@
   import { crossfade } from 'svelte/transition'
   import { shouldReduceMotion } from '../../../packages/motion-preference/index'
   import Icon from './Icon.svelte'
+  import GradeSettings from './GradeSettings.svelte'
   import { defaultNameDisplay, studentLabels, type Classroom, type NameDisplay, type PairingRule, type Theme } from './classes'
   import { makeGroups, shuffled } from './groups'
   import { fitStudentName } from './fitStudentName'
+  import type { GradeChanges } from './grades'
 
   let { classroom, theme, storageNotice, initialAbsences, onAttendance, onChange, onThemeChange }: {
     classroom: Classroom
@@ -96,8 +98,18 @@
     secondStudent = ''
   }
 
+  function saveGrades(changes: GradeChanges) {
+    const students = classroom.students.map(student =>
+      changes.has(student.id) ? { ...student, grade: changes.get(student.id) } : student,
+    )
+    onChange({ ...classroom, students })
+  }
+
   function shuffleGroups() {
-    const result = makeGroups(present, classroom.groupCount, classroom.rules)
+    const grades = classroom.balanceGrades === false ? undefined : new Map(
+      classroom.students.flatMap(({ id, grade }) => grade === undefined ? [] : [[id, grade] as const]),
+    )
+    const result = makeGroups(present, classroom.groupCount, classroom.rules, grades)
     if ('reason' in result) {
       error = {
         contradictory: 'Some pairing rules require the same students to work both together and apart. Review the rules in Settings.',
@@ -252,6 +264,9 @@
         onblur={() => { countInput = String(classroom.groupCount) }}
       />
     </div>
+
+    <GradeSettings students={classroom.students} enabled={classroom.balanceGrades !== false}
+      onToggle={enabled => onChange({ ...classroom, balanceGrades: enabled })} onImport={saveGrades} />
 
     <section class="pair-settings" aria-labelledby="rules-title">
       <h3 id="rules-title">Pairing rules</h3>

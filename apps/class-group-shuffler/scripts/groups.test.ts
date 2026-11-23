@@ -37,3 +37,30 @@ test('reduces the group count to the number of students present', () => {
   assert.deepEqual(makeGroups([], 4, []), { groups: [] })
   assert.deepEqual(makeGroups(['a'], 4, []), { groups: [['a']] })
 })
+
+test('distributes high, middle, and low marks across groups and ignores an absent grade', () => {
+  const grades = new Map([
+    ['h1', 98], ['h2', 95], ['h3', 94],
+    ['m1', 79], ['m2', 76], ['m3', 72],
+    ['l1', 57], ['l2', 55], ['l3', 48],
+    ['absent', 100],
+  ])
+  const present = [...grades.keys()].filter(id => id !== 'absent')
+  const result = makeGroups(present, 3, [], grades)
+  assert.ok('groups' in result)
+  assert.deepEqual(result.groups.flat().sort(), present.sort())
+  for (const group of result.groups) assert.deepEqual(group.map(id => id[0]).sort(), ['h', 'l', 'm'])
+})
+
+test('mixes grades within pairing rules and keeps students with missing marks eligible', () => {
+  const result = makeGroups(['h1', 'h2', 'h3', 'l1', 'l2', 'l3', 'unknown'], 3, [
+    { kind: 'together', students: ['h1', 'l1'] },
+    { kind: 'apart', students: ['h2', 'l1'] },
+  ], new Map([['h1', 98], ['h2', 95], ['h3', 91], ['l1', 60], ['l2', 56], ['l3', 50]]))
+  assert.ok('groups' in result)
+  assert.deepEqual(result.groups.map(group => group.length).sort(), [2, 2, 3])
+  assert.ok(result.groups.flat().includes('unknown'))
+  const linked = result.groups.find(group => group.includes('h1'))
+  assert.ok(linked?.includes('l1') && !linked.includes('h2'))
+  for (const group of result.groups) assert.equal(group.filter(id => id.startsWith('h')).length, 1)
+})

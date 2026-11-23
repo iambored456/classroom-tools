@@ -41,6 +41,7 @@
       students: roster,
       groupCount: Math.min(original?.groupCount ?? 4, roster.length),
       nameDisplay: original?.nameDisplay,
+      balanceGrades: original?.balanceGrades,
       rules: original?.rules.filter(rule => rule.students.every(id => ids.has(id))) ?? [],
     })
     dialog.close()

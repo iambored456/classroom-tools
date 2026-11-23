@@ -1,4 +1,5 @@
 import type { PairingRule } from './classes.ts'
+import { balanceGradeMix, type GroupingUnit } from './gradeBalance.ts'
 
 type Grouping =
   | { groups: string[][] }
@@ -13,7 +14,12 @@ export function shuffled<T>(items: readonly T[]): T[] {
   return result
 }
 
-export function makeGroups(present: readonly string[], requestedCount: number, rules: readonly PairingRule[]): Grouping {
+export function makeGroups(
+  present: readonly string[],
+  requestedCount: number,
+  rules: readonly PairingRule[],
+  grades?: ReadonlyMap<string, number>,
+): Grouping {
   if (present.length === 0) return { groups: [] }
 
   const count = Math.min(requestedCount, present.length)
@@ -35,7 +41,7 @@ export function makeGroups(present: readonly string[], requestedCount: number, r
     if (kind === 'together') parents.set(root(a), root(b))
   }
 
-  const components = new Map<string, { id: string; members: string[]; apart: Set<string> }>()
+  const components = new Map<string, GroupingUnit>()
   for (const student of shuffled(present)) {
     const id = root(student)
     if (!components.has(id)) components.set(id, { id, members: [], apart: new Set() })
@@ -93,5 +99,9 @@ export function makeGroups(present: readonly string[], requestedCount: number, r
   for (const bucket of buckets) {
     while (bucket.members.length < bucket.capacity) bucket.members.push(free.pop()!)
   }
-  return { groups: shuffled(buckets.map(bucket => shuffled(bucket.members))) }
+  if (!grades?.size) return { groups: shuffled(buckets.map(bucket => shuffled(bucket.members))) }
+
+  const units = buckets.map(bucket => bucket.members.filter(id => root(id) === id).map(id => components.get(id)!))
+  balanceGradeMix(units, grades)
+  return { groups: shuffled(units.map(group => shuffled(group.flatMap(unit => unit.members)))) }
 }

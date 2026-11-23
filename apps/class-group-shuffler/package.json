@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json",
-    "test": "tsx --test scripts/groups.test.ts scripts/classes.test.ts"
+    "test": "tsx --test scripts/groups.test.ts scripts/classes.test.ts scripts/grades.test.ts"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^6.2.1",
