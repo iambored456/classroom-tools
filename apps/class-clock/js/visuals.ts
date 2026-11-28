@@ -183,13 +183,14 @@ export const Visuals = {
         const periodDurationMs = activePeriod.end.getTime() - activePeriod.start.getTime();
         if (periodDurationMs <= 0) return getEmptyTimelineState();
 
-        const overallProgress = clamp((now.getTime() - activePeriod.start.getTime()) / periodDurationMs, 0, 0.999999);
+        const elapsedMs = now.getTime() - activePeriod.start.getTime();
+        const overallProgress = clamp(elapsedMs / periodDurationMs, 0, 0.999999);
         const bars = Array.from({ length: State.SAND_COLORS.length }, (_, index) => {
             const stageStart = index / State.SAND_COLORS.length;
             const stageEnd = (index + 1) / State.SAND_COLORS.length;
 
             if (overallProgress >= stageEnd) {
-                return { index, status: 'completed', progress: 1 };
+                return { index, status: 'completed', progress: 1, elapsedSinceEndMs: elapsedMs - stageEnd * periodDurationMs };
             }
             if (overallProgress < stageStart) {
                 return { index, status: 'future', progress: 0 };

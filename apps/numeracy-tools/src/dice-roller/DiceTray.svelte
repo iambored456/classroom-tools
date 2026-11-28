@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte'
   import { drawTray } from './tray'
-  import { arrange, createThrow, restingPoses, throwDuration, type Impact } from './throw-motion'
+  import { arrange, createThrow, jumblePoses, restingPoses, throwDuration, type Impact } from './throw-motion'
   import { dieCaption, faceLabel, physicalDice, type Roll } from './roll'
 
-  let { record, moving, settle, onImpact }: { record: Roll | null; moving: boolean; settle: (id: number) => void; onImpact: (strength: number, surface: Impact['surface']) => void } = $props()
+  let { record, moving, holdStart, heldSeconds, motion, settle, onImpact }: { record: Roll | null; moving: boolean; holdStart: number | null; heldSeconds?: number; motion: boolean; settle: (id: number) => void; onImpact: (strength: number, surface: Impact['surface']) => void } = $props()
   let board: HTMLDivElement, canvas: HTMLCanvasElement
   let context = $state.raw<CanvasRenderingContext2D | null>(null)
   let width = $state(0), height = $state(0)
@@ -37,6 +37,7 @@
 
   $effect(() => {
     const roll = record, ctx = context, w = width, h = height, pieces = dice, animate = moving
+    const gathering = holdStart, durationHeld = heldSeconds, play = motion
     if (!roll || !w || !h) return
     if (compact || !ctx) {
       if (animate) untrack(() => settle(roll.id))
@@ -45,20 +46,32 @@
     const pixelRatio = Math.min(window.devicePixelRatio || 1, 2)
     canvas.width = Math.round(w * pixelRatio)
     canvas.height = Math.round(h * pixelRatio)
+    const seed = (roll.timestamp ^ roll.id) >>> 0
+    const layout = arrange(w,h,pieces.length)
+    if (gathering !== null) {
+      let handle = 0
+      function jumble(now: number) {
+        try {
+          ctx!.setTransform(pixelRatio,0,0,pixelRatio,0,0)
+          drawTray(ctx!,w,h,layout.radius,pieces,jumblePoses(layout,seed,play ? (now-gathering!)/1000 : 0))
+        } catch { context = null; return }
+        if (play) handle = requestAnimationFrame(jumble)
+      }
+      jumble(performance.now())
+      return () => cancelAnimationFrame(handle)
+    }
     if (roll.id !== lastId) {
       lastId = roll.id
       start = performance.now()
       lastRenderedTime = 0
       flight = undefined
     }
-    const layout = arrange(w,h,pieces.length)
     if (flight?.width !== w || flight.height !== h) {
-      flight = animate ? { width: w, height: h, sample: createThrow(layout,roll.id) } : undefined
+      flight = animate ? { width: w, height: h, sample: createThrow(layout,seed,durationHeld) } : undefined
       flight?.sample(lastRenderedTime) // Catch up after resize without replaying impacts.
     }
     const sample = flight?.sample
-    const captionWidth = Math.min((w-24)/layout.columns-4, layout.radius*2.35)
-    const staticPoses = sample ? [] : restingPoses(layout,roll.id)
+    const staticPoses = sample ? [] : restingPoses(layout,seed)
     let frame = 0
     function paint(now: number) {
       if (!ctx || !roll) return
@@ -66,7 +79,7 @@
       try {
         const frame = sample?.(time)
         ctx.setTransform(pixelRatio,0,0,pixelRatio,0,0)
-        drawTray(ctx,w,h,layout.radius,pieces,frame?.poses ?? staticPoses,time === throwDuration,captionWidth)
+        drawTray(ctx,w,h,layout.radius,pieces,frame?.poses ?? staticPoses)
         lastRenderedTime = time
         if (animate && frame?.impact) onImpact(frame.impact.strength, frame.impact.surface)
       } catch {
@@ -98,7 +111,7 @@
   {#if record && compact}
       <div class="static-faces">
         {#each dice as die}
-          <span><b>{faceLabel(die)}</b><small>{dieCaption(die)}</small></span>
+          <span><b>{holdStart !== null ? '?' : faceLabel(die)}</b><span class="sr-only">{dieCaption(die)}</span></span>
         {/each}
       </div>
   {/if}

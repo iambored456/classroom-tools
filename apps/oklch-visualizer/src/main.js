@@ -1,7 +1,10 @@
 import './styles.css'
 
 import * as culori from 'culori';
-import { COLOR_SPACES, toCartesian } from './color-spaces.js';
+import {
+    COLOR_SPACES, getGamutEdgePath, evenlySpacedHues, findMaxGamutEdgeIndex,
+    lockedPaletteChroma, maxChromaStep, toCartesian
+} from '@classroom-tools/oklch-colors';
 
 // DOM Elements
 const lightnessSlider = document.getElementById('lightness-slider');
@@ -9,14 +12,17 @@ const chromaSlider = document.getElementById('chroma-slider');
 const colorCountInput = document.getElementById('color-count');
 const hueCanvas = document.getElementById('hue-canvas');
 const paletteContainer = document.getElementById('palette-container');
+const paletteStrip = document.getElementById('palette-strip');
+const previewSummary = document.getElementById('preview-summary');
+const startHueInput = document.getElementById('start-hue-input');
 const findMaxLBtn = document.getElementById('find-max-l-btn');
+const lightnessStatus = document.getElementById('lightness-status');
 const findMaxCBtn = document.getElementById('find-max-c-btn');
 const lockToEdgeCheckbox = document.getElementById('lock-to-edge-checkbox');
 const sweetSpotSlider = document.getElementById('sweet-spot-slider');
 const threeDContainer = document.getElementById('three-d-container');
-const threeDPlaceholder = document.getElementById('three-d-placeholder');
 const threeDControls = document.getElementById('three-d-controls');
-const show3DBtn = document.getElementById('show-three-d-btn');
+const threeDStatus = document.getElementById('three-d-status');
 const toggleFullGamutCheckbox = document.getElementById('toggle-full-gamut');
 const toggleSafeGamutCheckbox = document.getElementById('toggle-safe-gamut');
 const copyHexBtn = document.getElementById('copy-hex-btn');
@@ -46,9 +52,16 @@ let scene, camera, renderer, controls, paletteGroup, gamutMesh, safeGamutMesh;
 let is3DInitialized = false;
 let sweetSpotPath = [];
 let currentPalette = [];
-let startHue = 0;
+const lastValidInputs = new Map();
+const chromaStep = Number(chromaSlider.step);
+const lightnessControls = document.getElementById('lightness-controls');
+const chromaControls = document.getElementById('chroma-controls');
+const edgeControls = [
+    sweetSpotSlider, sweetSpotValueInput, findMaxSweetSpotBtn,
+    ...document.querySelectorAll('.stepper[data-for="sweet-spot-slider"]')
+];
 
-let colorSpace = 'oklch';
+let colorSpace = document.querySelector('[data-color-space][aria-pressed="true"]').dataset.colorSpace;
 const activeSpace = () => COLOR_SPACES[colorSpace];
 const pitchLabels = [
     'A0','A#0','B0','C1','C#1','D1','D#1','E1','F1','F#1','G1','G#1',
@@ -85,10 +98,7 @@ async function init3D() {
     const containerHeight = threeDContainer.clientHeight;
     
     if (containerWidth === 0 || containerHeight === 0) {
-        threeDPlaceholder.innerHTML = '<p class="info">Error: Could not determine container size for 3D view.</p>';
-        threeDPlaceholder.classList.remove('hidden');
-        threeDContainer.classList.add('hidden');
-        return false;
+        throw new Error('Could not determine container size for the 3D view.');
     }
 
     scene = new THREE.Scene();
@@ -100,7 +110,6 @@ async function init3D() {
     renderer.setClearColor(0x000000, 0);
     renderer.setSize(containerWidth, containerHeight);
     renderer.setPixelRatio(window.devicePixelRatio);
-    threeDContainer.appendChild(renderer.domElement);
 
     controls = new OrbitControlsCtor(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -124,15 +133,19 @@ async function init3D() {
     safeGamutMesh.visible = toggleSafeGamutCheckbox.checked;
 
     is3DInitialized = true;
+    update3DVisualization();
     
     function animate() {
         if (!renderer) return;
-        requestAnimationFrame(animate);
         controls.update();
         renderer.render(scene, camera);
+        requestAnimationFrame(animate);
     }
     animate();
-    return true;
+    threeDContainer.appendChild(renderer.domElement);
+    threeDControls.classList.remove('hidden');
+    threeDInstructions.classList.remove('hidden');
+    threeDStatus.remove();
 }
 
 function oklchToLab3D(l, c, h) {
@@ -144,13 +157,15 @@ function createGamutShellMesh() {
     const geometry = new THREE.BufferGeometry();
     const positions = [], colors = [], indices = [];
     const l_steps = 40, h_steps = 72;
+    // Three.js vertex attributes use linear sRGB internally.
+    const toLinearRgb = culori.converter('lrgb');
     for (let i = 0; i <= l_steps; i++) {
         const l = i / l_steps;
         for (let j = 0; j <= h_steps; j++) {
             const h = (j / h_steps) * 360;
             const colorAtCusp = { mode: colorSpace, l, h, c: findMaxChromaForLAndH(l, h) };
             positions.push(...oklchToLab3D(colorAtCusp.l, colorAtCusp.c, colorAtCusp.h).toArray());
-            const rgb = culori.converter('rgb')(colorAtCusp);
+            const rgb = toLinearRgb(colorAtCusp);
             colors.push(rgb.r, rgb.g, rgb.b);
         }
     }
@@ -176,7 +191,7 @@ function createSafeGamutShellMesh() {
     const l_steps = 20, h_steps = 36;
     for (let i = 0; i <= l_steps; i++) {
         const l = i / l_steps;
-        let safeChroma = findMaxSafeChromaForL(l);
+        const safeChroma = sweetSpotPath[Math.round(l * (sweetSpotPath.length - 1))].c;
         for (let j = 0; j <= h_steps; j++) {
             const h = (j / h_steps) * 360;
             vertices.push(...oklchToLab3D(l, safeChroma, h).toArray());
@@ -219,175 +234,187 @@ function update3DVisualization() {
 
 function drawLCGraph(l, c) {
     const ctx = lcGraphCanvas.getContext('2d');
-    const width = lcGraphCanvas.width;
-    const height = lcGraphCanvas.height;
-    const padding = 20;
+    const { width, height } = lcGraphCanvas;
+    const left = 48, right = width - 16, top = 14, bottom = height - 32;
     const maxC = activeSpace().maxChroma;
-
+    const x = lightness => left + lightness * (right - left);
+    const y = chroma => bottom - chroma / maxC * (bottom - top);
     ctx.clearRect(0, 0, width, height);
 
-    ctx.strokeStyle = '#4a4a6e'; 
+    ctx.strokeStyle = '#4a4a6e';
     ctx.lineWidth = 0.5;
+    ctx.beginPath();
     for (let i = 1; i < 4; i++) {
-        const y = height - padding - (i * (height - padding * 2) / 4);
-        ctx.beginPath();
-        ctx.moveTo(padding, y);
-        ctx.lineTo(width - padding, y);
-        ctx.stroke();
+        ctx.moveTo(left, y(i * maxC / 4));
+        ctx.lineTo(right, y(i * maxC / 4));
+        ctx.moveTo(x(i / 4), top);
+        ctx.lineTo(x(i / 4), bottom);
     }
-    for (let i = 1; i < 4; i++) {
-        const x = padding + (i * (width - padding * 2) / 4);
-        ctx.beginPath();
-        ctx.moveTo(x, padding);
-        ctx.lineTo(x, height - padding);
-        ctx.stroke();
-    }
-    
-    ctx.strokeStyle = '#b0b0d0'; 
+    ctx.stroke();
+
+    ctx.strokeStyle = '#b0b0d0';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(padding, padding);
-    ctx.lineTo(padding, height - padding);
-    ctx.lineTo(width - padding, height - padding);
+    ctx.moveTo(left, top);
+    ctx.lineTo(left, bottom);
+    ctx.lineTo(right, bottom);
     ctx.stroke();
-    
-    if (lockToEdgeCheckbox.checked && sweetSpotPath.length > 0) {
-        ctx.strokeStyle = '#00aaff'; 
+
+    ctx.fillStyle = '#b7c3ea';
+    ctx.font = '12px "Atkinson Hyperlegible", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('0', left, bottom + 15);
+    ctx.fillText('1', right, bottom + 15);
+    ctx.fillText('Lightness', (left + right) / 2, height - 6);
+    ctx.textAlign = 'right';
+    ctx.fillText(String(maxC), left - 5, top + 4);
+    ctx.fillText('0', left - 5, bottom + 4);
+    ctx.save();
+    ctx.translate(13, (top + bottom) / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = 'center';
+    ctx.fillText('Chroma', 0, 0);
+    ctx.restore();
+
+    if (lockToEdgeCheckbox.checked && !spiralModeCheckbox.checked) {
+        ctx.strokeStyle = '#00aaff';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        for (let i = 0; i < sweetSpotPath.length; i++) {
-            const point = sweetSpotPath[i];
-            const x = padding + (point.l * (width - padding * 2));
-            const y = (height - padding) - (point.c / maxC * (height - padding * 2));
-            if (i === 0) ctx.moveTo(x, y);
-            else ctx.lineTo(x, y);
-        }
+        sweetSpotPath.forEach((point, index) => {
+            if (index === 0) ctx.moveTo(x(point.l), y(point.c));
+            else ctx.lineTo(x(point.l), y(point.c));
+        });
         ctx.stroke();
     }
 
-    const pointX = padding + (l * (width - padding * 2));
-    const pointY = (height - padding) - (c / maxC * (height - padding * 2));
     ctx.fillStyle = 'white';
     ctx.strokeStyle = 'black';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.arc(pointX, pointY, 5, 0, 2 * Math.PI);
+    ctx.arc(x(l), y(c), 5, 0, 2 * Math.PI);
     ctx.fill();
     ctx.stroke();
+    const subject = spiralModeCheckbox.checked ? 'Spiral midpoint' : 'Palette';
+    lcGraphCanvas.setAttribute('aria-label', `${subject} lightness ${l.toFixed(3)}, chroma ${c.toFixed(3)}`);
+}
+
+function readNumericInput(input, min = -Infinity, max = Infinity) {
+    const value = Number(input.value);
+    if (input.value.trim() && input.validity.valid && Number.isFinite(value) && value >= min && value <= max) {
+        lastValidInputs.set(input, value);
+    }
+    return lastValidInputs.get(input) ?? Number(input.defaultValue);
+}
+
+function paletteColor(index, l, c, h) {
+    const oklch = { mode: colorSpace, l, c, h };
+    return {
+        index,
+        pitch: pitchLabels[index] ?? `#${index + 1}`,
+        oklch,
+        hex: culori.formatHex(oklch),
+        inGamut: culori.displayable(oklch)
+    };
+}
+
+function safePaletteChroma(l, hues) {
+    return lockedPaletteChroma(colorSpace, l, hues, sweetSpotPath, chromaStep);
 }
 
 function updateApp() {
-    const spiralEnabled = spiralModeCheckbox && spiralModeCheckbox.checked;
-    let l, c;
-    let count = parseInt(colorCountInput.value, 10);
-    const clampCount = (value, element) => {
-        let result = value;
-        if (element) {
-            const min = parseInt(element.min, 10);
-            const max = parseInt(element.max, 10);
-            if (!isNaN(min)) result = Math.max(min, result);
-            if (!isNaN(max)) result = Math.min(max, result);
-        }
-        return result;
-    };
-    if (spiralEnabled && spiralColorCountInput) {
-        const spiralCount = parseInt(spiralColorCountInput.value, 10);
-        if (!isNaN(spiralCount)) count = clampCount(spiralCount, spiralColorCountInput);
-    }
-    count = clampCount(count, colorCountInput);
-    count = Math.max(1, isNaN(count) ? 1 : count);
+    lightnessStatus.textContent = '';
+    const spiral = spiralModeCheckbox.checked;
+    const locked = lockToEdgeCheckbox.checked && !spiral;
+    lockToEdgeCheckbox.disabled = spiral;
+    colorCountInput.disabled = spiral;
+    lightnessControls.disabled = spiral || locked;
+    chromaControls.disabled = spiral || locked;
+    edgeControls.forEach(control => { control.disabled = !locked; });
 
-    currentPalette = [];
+    const count = readNumericInput(spiral ? spiralColorCountInput : colorCountInput);
+    const startHue = readNumericInput(startHueInput) % 360;
+    let l = Number(lightnessSlider.value);
+    let c = Number(chromaSlider.value);
 
-    if (spiralEnabled) {
-        const rawLMin = parseFloat(spiralLMinInput.value);
-        const rawLMax = parseFloat(spiralLMaxInput.value);
-        const lMin = Math.max(0, Math.min(1, isNaN(rawLMin) ? 0 : rawLMin));
-        const lMax = Math.max(0, Math.min(1, isNaN(rawLMax) ? 1 : rawLMax));
-        const turns = parseFloat(hueTurnsInput.value);
-        const turnsValue = isNaN(turns) ? 1 : turns;
-        const perHueEdge = spiralPerHueEdgeCheckbox && spiralPerHueEdgeCheckbox.checked;
-
-        // Spiral mode: per-index L/H and optional per-hue chroma edge.
-        for (let i = 0; i < count; i++) {
-            const t = count === 1 ? 0 : i / (count - 1);
-            const l_i = lMin + (lMax - lMin) * t;
-            const hUnwrapped = startHue + turnsValue * 360 * t;
-            const h_i = ((hUnwrapped % 360) + 360) % 360;
-            const c_i = perHueEdge ? findMaxChromaForLAndH(l_i, h_i) : getSafeChromaForL(l_i);
-            const colorOKLCH = { mode: colorSpace, l: l_i, c: c_i, h: h_i };
-            currentPalette.push({
-                index: i,
-                oklch: colorOKLCH,
-                hex: culori.formatHex(colorOKLCH),
-                inGamut: culori.displayable(colorOKLCH)
-            });
-        }
-
-        // Use the midpoint as a representative for the LC graph and gradient.
-        const midT = 0.5;
-        l = lMin + (lMax - lMin) * midT;
-        const midHUnwrapped = startHue + turnsValue * 360 * midT;
-        const midH = ((midHUnwrapped % 360) + 360) % 360;
-        c = perHueEdge ? findMaxChromaForLAndH(l, midH) : getSafeChromaForL(l);
+    if (spiral) {
+        const lMin = readNumericInput(spiralLMinInput, 0, 1);
+        const lMax = readNumericInput(spiralLMaxInput, 0, 1);
+        const turns = readNumericInput(hueTurnsInput);
+        const coordinatesAt = t => {
+            const lightness = lMin + (lMax - lMin) * t;
+            const angle = startHue + (turns * t % 1) * 360;
+            const hue = (angle % 360 + 360) % 360;
+            const chroma = spiralPerHueEdgeCheckbox.checked
+                ? maxChromaStep(colorSpace, lightness, [hue], activeSpace().maxChroma, chromaStep)
+                : safePaletteChroma(lightness, [hue]);
+            return { l: lightness, c: chroma, h: hue };
+        };
+        currentPalette = Array.from({ length: count }, (_, index) => {
+            const point = coordinatesAt(index / (count - 1));
+            return paletteColor(index, point.l, point.c, point.h);
+        });
+        ({ l, c } = coordinatesAt(0.5));
     } else {
-        if (lockToEdgeCheckbox.checked) {
-            const index = parseInt(sweetSpotSlider.value, 10);
-            const point = sweetSpotPath[index];
-            if (point) {
-                l = point.l;
-                c = point.c;
-                lightnessSlider.value = l;
-                chromaSlider.value = c;
-            } else {
-                l = parseFloat(lightnessSlider.value);
-                c = parseFloat(chromaSlider.value);
-            }
-            const normalizedValue = sweetSpotSlider.value / (sweetSpotSlider.max || 1);
-            if (document.activeElement !== sweetSpotValueInput) {
-                 sweetSpotValueInput.value = normalizedValue.toFixed(3);
-            }
-        } else {
-            l = parseFloat(lightnessSlider.value);
-            c = parseFloat(chromaSlider.value);
+        const hues = evenlySpacedHues(count, startHue);
+        if (locked) {
+            l = sweetSpotPath[Number(sweetSpotSlider.value)].l;
+            c = safePaletteChroma(l, hues);
+            lightnessSlider.value = l;
+            chromaSlider.value = c;
+            if (document.activeElement !== sweetSpotValueInput) sweetSpotValueInput.value = l.toFixed(3);
         }
-        
-        const hueStep = 360 / count;
-        for (let i = 0; i < count; i++) {
-            const h = (startHue + i * hueStep) % 360;
-            currentPalette.push({ index: i, oklch: { mode: colorSpace, l, c, h }, hex: culori.formatHex({ mode: colorSpace, l, c, h }), inGamut: culori.displayable({ mode: colorSpace, l, c, h }) });
-        }
+        currentPalette = hues.map((h, index) => paletteColor(index, l, c, h));
     }
-    
-    if (document.activeElement !== lightnessValueInput) lightnessValueInput.value = (l ?? 0).toFixed(3);
-    if (document.activeElement !== chromaValueInput) chromaValueInput.value = (c ?? 0).toFixed(3);
-    
-    drawLCGraph(l || 0, c || 0);
-    renderPaletteSwatches();
-    renderPaletteTable();
-    drawHueGradient(l || 0, c || 0);
+
+    if (document.activeElement !== lightnessValueInput) lightnessValueInput.value = Number(lightnessSlider.value).toFixed(3);
+    if (document.activeElement !== chromaValueInput) chromaValueInput.value = Number(chromaSlider.value).toFixed(3);
+    drawLCGraph(l, c);
+    renderPalette();
+    drawHueGradient(l, c);
     update3DVisualization();
 }
 
-function renderPaletteSwatches() {
-    paletteContainer.innerHTML = '';
-    const displayPalette = flipPaletteCheckbox && flipPaletteCheckbox.checked ? [...currentPalette].reverse() : currentPalette;
-    displayPalette.forEach(color => {
+function displayedPalette() {
+    return flipPaletteCheckbox.checked ? [...currentPalette].reverse() : currentPalette;
+}
+
+function renderPalette() {
+    const colors = displayedPalette();
+    renderPaletteSwatches(colors);
+    renderPaletteTable(colors);
+}
+
+function renderPaletteSwatches(colors) {
+    paletteContainer.replaceChildren();
+    paletteStrip.replaceChildren();
+    let outside = 0;
+    colors.forEach(color => {
         const swatch = document.createElement('div');
         swatch.className = 'color-swatch';
         swatch.style.backgroundColor = color.inGamut ? color.hex : '#555';
-        swatch.innerHTML = `<span>${color.hex}</span>`;
-        if (!color.inGamut) swatch.classList.add('out-of-gamut');
+        const label = document.createElement('span');
+        label.textContent = color.hex;
+        swatch.appendChild(label);
+
+        const band = document.createElement('span');
+        band.title = `${color.pitch} · ${color.hex}`;
+        if (color.inGamut) {
+            band.style.backgroundColor = color.hex;
+        } else {
+            swatch.classList.add('out-of-gamut');
+            band.className = 'out-of-gamut';
+            band.title += ' · Outside sRGB';
+            outside++;
+        }
+        paletteStrip.appendChild(band);
         paletteContainer.appendChild(swatch);
     });
+    previewSummary.textContent = `${colors.length} colors` + (outside ? ` · ${outside} outside sRGB` : '');
 }
 
-function renderPaletteTable() {
-    if (!paletteTableBody) return;
-    paletteTableBody.innerHTML = '';
-    let sorted = [...currentPalette].sort((a, b) => b.oklch.l - a.oklch.l);
-    if (flipPaletteCheckbox && flipPaletteCheckbox.checked) sorted = sorted.reverse();
-    sorted.forEach(color => {
+function renderPaletteTable(colors) {
+    paletteTableBody.replaceChildren();
+    colors.forEach(color => {
         const row = document.createElement('tr');
 
         const colorCell = document.createElement('td');
@@ -401,8 +428,7 @@ function renderPaletteTable() {
         colorCell.appendChild(swatch);
 
         const pitchCell = document.createElement('td');
-        const pitch = pitchLabels[color.index] ?? `#${color.index + 1}`;
-        pitchCell.textContent = pitch;
+        pitchCell.textContent = color.pitch;
 
         const hexCell = document.createElement('td');
         hexCell.textContent = color.hex;
@@ -431,45 +457,12 @@ function drawHueGradient(l, c) {
     currentPalette.forEach(color => {
         const marker = document.createElement('div');
         marker.className = 'hue-marker';
-        marker.style.left = `${((color.oklch.h - startHue + 360) % 360) / 360 * 100}%`;
+        marker.style.left = `${color.oklch.h / 360 * 100}%`;
         hueMarkersContainer.appendChild(marker);
     });
 }
 
-function isChromaSafeForAllHues(l, c) {
-    if (l <= 0.01 || l >= 0.99) return false;
-    for (let h = 0; h < 360; h += 5) {
-        if (!culori.displayable({ mode: colorSpace, l, c, h })) return false;
-    }
-    return true;
-}
-
-function findMaxSafeChromaForL(l) {
-    let low = 0, high = activeSpace().maxChroma;
-    for (let i = 0; i < 14; i++) {
-        const mid = (low + high) / 2;
-        if (isChromaSafeForAllHues(l, mid)) low = mid;
-        else high = mid;
-    }
-    return low;
-}
-
-// Interpolates the precomputed sweet spot path to fetch a safe chroma for any lightness.
-function getSafeChromaForL(l) {
-    if (!sweetSpotPath.length) return 0;
-    const clampedL = Math.max(0, Math.min(1, l));
-    const indexFloat = clampedL * (sweetSpotPath.length - 1);
-    const i0 = Math.floor(indexFloat);
-    const i1 = Math.min(i0 + 1, sweetSpotPath.length - 1);
-    const t = indexFloat - i0;
-    const c0 = sweetSpotPath[i0].c;
-    const c1 = sweetSpotPath[i1].c;
-    // Interpolation may cross the curved boundary; keep the actual sample safe.
-    return Math.min(c0 + (c1 - c0) * t, findMaxSafeChromaForL(clampedL));
-}
-
-// Binary search for the maximum chroma that is displayable at a specific (L, H).
-// Per-hue edge checks cost extra work per color but are still fine for ~100 samples.
+// The full 3D surface uses finer chroma resolution than the palette slider.
 function findMaxChromaForLAndH(l, h, maxC = activeSpace().maxChroma) {
     let low = 0;
     let high = maxC;
@@ -486,19 +479,18 @@ function findMaxChromaForLAndH(l, h, maxC = activeSpace().maxChroma) {
     return result;
 }
 
-function findMaxSafeLightnessForC(c) {
-    for (let l = 0.99; l > 0.01; l -= 0.01) {
-        if (isChromaSafeForAllHues(l, c)) return l;
+function findMaxSafeLightnessForC(c, hues) {
+    for (let i = sweetSpotPath.length - 1; i >= 0; i--) {
+        const point = sweetSpotPath[i];
+        if (c <= point.c && hues.every(h => culori.displayable({ mode: colorSpace, l: point.l, c, h }))) {
+            return point.l;
+        }
     }
-    return parseFloat(lightnessSlider.value);
+    return null;
 }
 
 function precalculateSweetSpotPath() {
-    sweetSpotPath = [];
-    for (let i = 0; i <= 200; i++) {
-        const l = i / 200;
-        sweetSpotPath.push({ l, c: findMaxSafeChromaForL(l) });
-    }
+    sweetSpotPath = getGamutEdgePath(colorSpace, chromaStep);
 }
 
 function changeColorSpace(mode) {
@@ -515,7 +507,7 @@ function changeColorSpace(mode) {
     document.getElementById('color-space-note').textContent = mode === 'oklch-plus'
         ? 'Using experimental Oklch+ lightness and chroma. The same L/C/H values produce different colours; HEX output stays sRGB.'
         : 'Using standard OKLCH. Switch spaces with the same L/C/H values to compare palettes.';
-    copyHexBtn.title = `Copies HEX plus ${label} data`;
+    copyHexBtn.title = `Copy pitch names, HEX codes, and ${label} coordinates as tab-separated values`;
     precalculateSweetSpotPath();
     if (is3DInitialized) {
         for (const mesh of [gamutMesh, safeGamutMesh]) {
@@ -550,83 +542,63 @@ function init() {
         spiralLMaxInput,
         hueTurnsInput,
         spiralPerHueEdgeCheckbox,
-        flipPaletteCheckbox
+        startHueInput
     ];
     allControls.filter(Boolean).forEach(control => control.addEventListener('input', updateApp));
     
-    hueCanvas.addEventListener('click', (event) => {
+    flipPaletteCheckbox.addEventListener('input', renderPalette);
+    startHueInput.addEventListener('blur', () => {
+        startHueInput.value = readNumericInput(startHueInput) % 360;
+    });
+    hueCanvas.addEventListener('click', event => {
         const rect = hueCanvas.getBoundingClientRect();
-        const x = event.clientX - rect.left;
-        startHue = (x / hueCanvas.clientWidth) * 360;
+        const x = Math.max(0, Math.min(hueCanvas.clientWidth, event.clientX - rect.left - hueCanvas.clientLeft));
+        startHueInput.value = (Math.round(x / hueCanvas.clientWidth * 3600) / 10) % 360;
         updateApp();
     });
 
     findMaxCBtn.addEventListener('click', () => {
-        chromaSlider.value = findMaxSafeChromaForL(parseFloat(lightnessSlider.value));
+        chromaSlider.value = safePaletteChroma(Number(lightnessSlider.value), currentPalette.map(color => color.oklch.h));
         updateApp();
     });
     findMaxLBtn.addEventListener('click', () => {
-        lightnessSlider.value = findMaxSafeLightnessForC(parseFloat(chromaSlider.value));
+        const lightness = findMaxSafeLightnessForC(Number(chromaSlider.value), currentPalette.map(color => color.oklch.h));
+        if (lightness === null) {
+            lightnessStatus.textContent = 'Lower chroma to find a lightness that keeps every hue in sRGB.';
+            return;
+        }
+        lightnessSlider.value = lightness;
         updateApp();
     });
 
     findMaxSweetSpotBtn.addEventListener('click', () => {
         if (sweetSpotPath.length === 0) return;
-        const maxChromaPoint = sweetSpotPath.reduce((max, point) => point.c > max.c ? point : max, sweetSpotPath[0]);
-        const maxIndex = sweetSpotPath.indexOf(maxChromaPoint);
-        sweetSpotSlider.value = maxIndex;
+        sweetSpotSlider.value = findMaxGamutEdgeIndex(sweetSpotPath);
         updateApp();
     });
 
-    lockToEdgeCheckbox.addEventListener('change', event => {
-        const isLocked = event.target.checked;
-        const sweetSpotSteppers = document.querySelectorAll('.stepper[data-for="sweet-spot-slider"]');
-        
-        sweetSpotSlider.disabled = !isLocked;
-        sweetSpotValueInput.disabled = !isLocked;
-        findMaxSweetSpotBtn.disabled = !isLocked;
-        sweetSpotSteppers.forEach(b => b.disabled = !isLocked);
-
-        lightnessSlider.disabled = isLocked;
-        chromaSlider.disabled = isLocked;
-        lightnessValueInput.disabled = isLocked;
-        chromaValueInput.disabled = isLocked;
-        
-        if (isLocked) {
-            const currentL = parseFloat(lightnessSlider.value);
-            let closestIndex = 0, minDistance = 1;
-            sweetSpotPath.forEach((point, index) => {
-                const distance = Math.abs(point.l - currentL);
-                if (distance < minDistance) {
-                    minDistance = distance;
-                    closestIndex = index;
-                }
-            });
-            sweetSpotSlider.value = closestIndex;
+    lockToEdgeCheckbox.addEventListener('change', () => {
+        if (lockToEdgeCheckbox.checked) {
+            sweetSpotSlider.value = Math.round(Number(lightnessSlider.value) * Number(sweetSpotSlider.max));
         }
         updateApp();
     });
 
-    sweetSpotValueInput.addEventListener('change', (e) => {
-        const normalizedValue = parseFloat(e.target.value);
-        if (!isNaN(normalizedValue)) {
-            const clampedValue = Math.max(0, Math.min(1, normalizedValue));
-            const sliderValue = Math.round(clampedValue * sweetSpotSlider.max);
-            sweetSpotSlider.value = sliderValue;
-            updateApp();
-        }
-    });
-
-    document.querySelectorAll('.value-input').forEach(input => {
-        if (input.id === 'sweet-spot-value-input') return;
-        const linkedSlider = document.getElementById(input.id.replace('-value-input', '-slider'));
-        if (!linkedSlider || linkedSlider.type !== 'range') return;
-        input.addEventListener('change', (e) => {
-            const sliderId = e.target.id.replace('-value-input', '-slider');
-            document.getElementById(sliderId).value = e.target.value;
-            updateApp();
+    function linkValueInput(input, slider, scale = 1) {
+        input.addEventListener('input', () => {
+            const value = Number(input.value) * scale;
+            if (input.value.trim() && Number.isFinite(value) && value >= Number(slider.min) && value <= Number(slider.max)) {
+                slider.value = value;
+                updateApp();
+            }
         });
-    });
+        input.addEventListener('blur', () => {
+            input.value = (Number(slider.value) / scale).toFixed(3);
+        });
+    }
+    linkValueInput(lightnessValueInput, lightnessSlider);
+    linkValueInput(chromaValueInput, chromaSlider);
+    linkValueInput(sweetSpotValueInput, sweetSpotSlider, Number(sweetSpotSlider.max));
 
     document.querySelectorAll('.stepper').forEach(button => {
         button.addEventListener('click', (e) => {
@@ -646,62 +618,18 @@ function init() {
         });
     });
 
-    copyHexBtn.title = `Copies HEX plus ${activeSpace().label} data`;
     copyHexBtn.addEventListener('click', () => {
-        const header = 'index\thex\tspace\tL\tC\tH';
-        const rows = currentPalette.map((color, idx) =>
-            `${idx}\t${color.hex}\t${activeSpace().label}\t${color.oklch.l.toFixed(3)}\t${color.oklch.c.toFixed(3)}\t${color.oklch.h.toFixed(1)}`
+        const header = 'index\thex\tspace\tL\tC\tH\tpitch';
+        const rows = displayedPalette().map(({ index, hex, oklch, pitch }) =>
+            [index, hex, activeSpace().label, oklch.l.toFixed(3), oklch.c.toFixed(3), oklch.h.toFixed(1), pitch].join('\t')
         );
         const payload = [header, ...rows].join('\n');
         navigator.clipboard.writeText(payload).then(() => {
             copyHexBtn.textContent = 'Copied!';
-            setTimeout(() => { copyHexBtn.textContent = 'Copy Hex Codes'; }, 1500);
+            setTimeout(() => { copyHexBtn.textContent = 'Copy palette (TSV)'; }, 1500);
         });
     });
     
-    show3DBtn.addEventListener('click', () => {
-        if (is3DInitialized) return;
-    
-        threeDPlaceholder.classList.add('hidden');
-        threeDContainer.classList.remove('hidden');
-        threeDControls.classList.remove('hidden');
-        threeDInstructions.classList.remove('hidden');
-    
-        requestAnimationFrame(async () => {
-            const containerWidth = threeDContainer.clientWidth;
-            const height = containerWidth * 0.75;
-            threeDContainer.style.height = `${height}px`;
-
-            show3DBtn.disabled = true;
-            show3DBtn.textContent = 'Loading 3D...';
-
-            try {
-                const initialized = await init3D();
-                if (initialized) {
-                    updateApp();
-                    return;
-                }
-
-                threeDControls.classList.add('hidden');
-                threeDInstructions.classList.add('hidden');
-                threeDContainer.style.height = '';
-            } catch (error) {
-                console.error('Failed to initialize 3D view.', error);
-                threeDPlaceholder.innerHTML = '<p class="info">Error: Unable to load 3D view.</p>';
-                threeDPlaceholder.classList.remove('hidden');
-                threeDContainer.classList.add('hidden');
-                threeDControls.classList.add('hidden');
-                threeDInstructions.classList.add('hidden');
-                threeDContainer.style.height = '';
-            } finally {
-                show3DBtn.disabled = false;
-                if (!is3DInitialized) {
-                    show3DBtn.textContent = 'Show 3D View';
-                }
-            }
-        });
-    });
-
     toggleFullGamutCheckbox.addEventListener('change', (e) => { if (gamutMesh) gamutMesh.visible = e.target.checked; });
     toggleSafeGamutCheckbox.addEventListener('change', (e) => { if (safeGamutMesh) safeGamutMesh.visible = e.target.checked; });
 
@@ -712,7 +640,7 @@ function init() {
             if (hueTurnsInput) hueTurnsInput.value = 7.25; // 87 steps * 30° = 2610° ≈ 7.25 turns
             if (spiralLMinInput) spiralLMinInput.value = spiralLMinInput.value || '0.350';
             if (spiralLMaxInput) spiralLMaxInput.value = spiralLMaxInput.value || '0.900';
-            startHue = 270; // A0 at 270°
+            startHueInput.value = 270; // A0 at 270°
             updateApp();
         });
     }
@@ -721,16 +649,28 @@ function init() {
         if (!is3DInitialized || !renderer) return;
 
         const containerWidth = threeDContainer.clientWidth;
-        if (containerWidth === 0) return;
-        const height = containerWidth * 0.75;
-        threeDContainer.style.height = `${height}px`;
+        const containerHeight = threeDContainer.clientHeight;
+        if (containerWidth === 0 || containerHeight === 0) return;
         
-        camera.aspect = containerWidth / height;
+        camera.aspect = containerWidth / containerHeight;
         camera.updateProjectionMatrix();
-        renderer.setSize(containerWidth, height);
+        renderer.setSize(containerWidth, containerHeight);
     });
 
     updateApp();
+    requestAnimationFrame(async () => {
+        try {
+            await init3D();
+        } catch (error) {
+            is3DInitialized = false;
+            controls?.dispose();
+            renderer?.dispose();
+            console.error('Failed to initialize 3D view.', error);
+            threeDStatus.textContent = 'The 3D view couldn’t load.';
+        } finally {
+            threeDContainer.removeAttribute('aria-busy');
+        }
+    });
 }
 
 window.addEventListener('load', init);

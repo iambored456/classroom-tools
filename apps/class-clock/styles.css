@@ -346,6 +346,18 @@ html, body {
     overflow: visible;
 }
 
+#stage-visualization-container.candle-mode::before {
+    content: '';
+    position: absolute;
+    inset-inline: calc(50% - 50vw);
+    bottom: 0;
+    height: calc(12% + 3px);
+    box-sizing: border-box;
+    border-top: 1px solid rgba(255, 226, 176, 0.14);
+    background: linear-gradient(to bottom, rgba(255, 188, 94, 0.055), transparent);
+    pointer-events: none;
+}
+
 #stage-visualization-container.candle-mode .stage-visualization-outline-segment {
     border-color: transparent !important;
     background: transparent !important;

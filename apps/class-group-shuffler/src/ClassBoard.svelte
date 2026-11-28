@@ -1,37 +1,46 @@
+<script module lang="ts">
+  import type { GamutPoint } from '@classroom-tools/oklch-colors'
+
+  declare const __OKLCH_GROUP_EDGE__: GamutPoint
+</script>
+
 <script lang="ts">
-  import { onDestroy, untrack, type Snippet } from 'svelte'
-  import { flip } from 'svelte/animate'
-  import { crossfade } from 'svelte/transition'
+  import { paletteAtGamutEdge } from '@classroom-tools/oklch-colors'
+  import { onDestroy, tick, untrack, type Snippet } from 'svelte'
   import { shouldReduceMotion } from '../../../packages/motion-preference/index'
   import Icon from './Icon.svelte'
   import GradeSettings from './GradeSettings.svelte'
   import PairingNetwork from './PairingNetwork.svelte'
+  import ThemeToggle from './ThemeToggle.svelte'
   import { defaultNameDisplay, studentLabels, type Classroom, type GroupBy, type NameDisplay, type PairingRule, type Theme } from './classes'
   import { describeCapacities, groupCapacities, makeGroups, shuffled } from './groups'
   import { fitStudentName } from './fitStudentName'
   import type { GradeChanges } from './grades'
+  import { restoreBoard, saveBoard } from './boardSession'
 
-  let { classroom, theme, storageNotice, initialAbsences, onAttendance, onChange, onThemeChange }: {
+  let { classroom, theme, storageNotice, onChange, onThemeChange }: {
     classroom: Classroom
     theme: Theme
     storageNotice: Snippet
-    initialAbsences: string[]
-    onAttendance: (ids: string[]) => void
     onChange: (classroom: Classroom) => void
     onThemeChange: (theme: Theme) => void
   } = $props()
-  let absent = $state(untrack(() => initialAbsences))
+  const savedBoard = untrack(() => restoreBoard(classroom))
+  let absent = $state(savedBoard.absent)
   let present = $derived(classroom.students.filter(student => !absent.includes(student.id)).map(student => student.id))
   let labels = $derived(studentLabels(classroom.students))
   let nameDisplay = $derived(classroom.nameDisplay ?? defaultNameDisplay)
   let cardLabels = $derived(studentLabels(classroom.students, nameDisplay))
   let order = $state<string[]>()
-  let groups = $state<string[][]>()
+  let groups = $state(savedBoard.groups)
+  let groupCount = $derived(groups?.length ?? 0)
+  let groupColors = $derived(paletteAtGamutEdge('oklch-plus', groupCount, __OKLCH_GROUP_EDGE__))
   let boardWidth = $state(0)
   let shuffling = $state(false)
   let error = $state('')
   let groupInputs = $state<Partial<Record<GroupBy, string>>>({})
   let groupBy = $derived(classroom.groupBy ?? 'count')
+  let spreadRemainder = $derived(classroom.spreadRemainder ?? false)
   let groupAmounts = $derived({
     count: classroom.groupCount,
     size: classroom.groupSize ?? Math.ceil(classroom.students.length / classroom.groupCount),
@@ -39,12 +48,14 @@
   let pairingNetwork: PairingNetwork
   let attendanceDialog: HTMLDialogElement
   let settingsDialog: HTMLDialogElement
+  let boardStage: HTMLDivElement
   let roundTimer: ReturnType<typeof setTimeout>
+  let cardAnimations: Animation[] = []
 
   const groupGap = 12
   const minimumPanelWidth = 126
   let groupLayout = $derived.by(() => {
-    const count = groups?.length ?? 0
+    const count = groupCount
     if (!count) return { columns: 1, panels: [] }
 
     const columnsThatFit = Math.max(1, Math.floor((boardWidth + groupGap) / (minimumPanelWidth + groupGap)))
@@ -74,19 +85,51 @@
     { value: 'initial', text: 'Show first name and initial', example: 'Jane D.' },
   ]
 
-  const animationDuration = (duration: number) => shouldReduceMotion() ? 0 : duration
-  const [send, receive] = crossfade({ duration: () => animationDuration(510) })
-  onDestroy(() => clearTimeout(roundTimer))
+  function stopCardAnimations() {
+    for (const animation of cardAnimations) animation.cancel()
+    cardAnimations = []
+  }
+
+  onDestroy(() => {
+    clearTimeout(roundTimer)
+    stopCardAnimations()
+  })
+
+  function measureCards() {
+    return Array.from(boardStage.querySelectorAll<HTMLElement>('.student-card[data-student-id]'), card => ({
+      card,
+      id: card.dataset.studentId!,
+      bounds: card.getBoundingClientRect(),
+    }))
+  }
+
+  function animateCards(previous: ReadonlyMap<string, DOMRect>, duration: number) {
+    if (!boardStage?.isConnected || shouldReduceMotion()) return
+    for (const { card, id, bounds } of measureCards()) {
+      const from = previous.get(id)
+      if (!from || !bounds.width || !bounds.height) continue
+      const x = from.left - bounds.left
+      const y = from.top - bounds.top
+      const scaleX = from.width / bounds.width
+      const scaleY = from.height / bounds.height
+      if (x === 0 && y === 0 && scaleX === 1 && scaleY === 1) continue
+      cardAnimations.push(card.animate([
+        { transformOrigin: 'top left', transform: `translate(${x}px, ${y}px) scale(${scaleX}, ${scaleY})` },
+        { transformOrigin: 'top left', transform: 'none' },
+      ], { duration, easing: 'cubic-bezier(.22, .61, .36, 1)', fill: 'backwards' }))
+    }
+  }
 
   function clearBoard() {
+    stopCardAnimations()
     order = undefined
     groups = undefined
     error = ''
+    saveBoard(classroom, { absent })
   }
 
   function setAttendance(ids: string[]) {
     absent = ids
-    onAttendance(ids)
     clearBoard()
   }
 
@@ -113,6 +156,11 @@
     if (Number.isInteger(amount) && amount >= 1 && amount <= classroom.students.length) setGrouping(mode, amount)
   }
 
+  function setSpreadRemainder(enabled: boolean) {
+    onChange({ ...classroom, spreadRemainder: enabled })
+    if (groupBy === 'size') clearBoard()
+  }
+
   function saveRules(rules: PairingRule[]) {
     onChange({ ...classroom, rules })
     clearBoard()
@@ -125,11 +173,17 @@
     onChange({ ...classroom, students })
   }
 
+  function finishShuffle(nextGroups: string[][]) {
+    groups = nextGroups
+    shuffling = false
+    saveBoard(classroom, { absent, groups })
+  }
+
   function shuffleGroups() {
     const grades = classroom.balanceGrades === false ? undefined : new Map(
       classroom.students.flatMap(({ id, grade }) => grade === undefined ? [] : [[id, grade] as const]),
     )
-    const result = makeGroups(present, groupAmounts[groupBy], classroom.rules, grades, groupBy)
+    const result = makeGroups(present, groupAmounts[groupBy], classroom.rules, grades, groupBy, spreadRemainder)
     if ('reason' in result) {
       error = {
         contradictory: 'Some pairing rules require the same students to work both together and apart. Review the rules in Settings.',
@@ -141,8 +195,9 @@
 
     const nextGroups = result.groups
     error = ''
+    stopCardAnimations()
     if (shouldReduceMotion()) {
-      groups = nextGroups
+      finishShuffle(nextGroups)
       return
     }
 
@@ -150,18 +205,21 @@
     order = groups?.flat() ?? order ?? present
     groups = undefined
 
-    function animateRound(remaining: number) {
+    async function animateRound(remaining: number) {
+      const previous = new Map(measureCards().map(({ id, bounds }) => [id, bounds]))
+      stopCardAnimations()
       if (remaining === 0) {
-        groups = nextGroups
-        shuffling = false
-        return
+        finishShuffle(nextGroups)
+      } else {
+        order = shuffled(present)
+        roundTimer = setTimeout(() => void animateRound(remaining - 1), 410)
       }
-      order = shuffled(present)
-      roundTimer = setTimeout(() => animateRound(remaining - 1), 410)
+      await tick()
+      animateCards(previous, remaining === 0 ? 510 : 380)
     }
 
     // Render the ungrouped cards before measuring their first shuffle movement.
-    roundTimer = setTimeout(() => animateRound(3), 0)
+    roundTimer = setTimeout(() => void animateRound(3), 0)
   }
 </script>
 
@@ -180,6 +238,7 @@
     <button class="icon-button panel-button" type="button" aria-label="Settings" title="Settings" onclick={openSettings} disabled={shuffling}>
       <Icon name="settings" size={22} />
     </button>
+    <ThemeToggle {theme} onChange={onThemeChange} />
   </div>
 </header>
 
@@ -189,16 +248,18 @@
   <div class="board" aria-busy={shuffling}>
     {#if error}<p class="error board-error" role="alert">{error}</p>{/if}
 
-    <div class="board-stage" class:has-groups={Boolean(groups)} bind:clientWidth={boardWidth}>
+    <div class="board-stage" bind:this={boardStage} bind:clientWidth={boardWidth}>
       {#if groups}
         <div class="group-grid" style:--group-columns={groupLayout.columns * 2} style:gap={`${groupGap}px`}>
           {#each groups as group, index}
-            <section class="group" aria-labelledby={`group-${index}`}
+            <section class="group" aria-labelledby={`group-${index}`} style:--group-color={groupColors[index]}
               style:grid-row={groupLayout.panels[index].row} style:grid-column={`${groupLayout.panels[index].column} / span 2`}>
-              <h2 id={`group-${index}`}>Group {index + 1}</h2>
+              <h2 id={`group-${index}`} aria-label={`Group ${index + 1}`}>
+                <span class="group-number">{index + 1}</span>
+              </h2>
               <ul>
                 {#each group as id (id)}
-                  <li class="student-card" in:receive|global={{ key: id }}>
+                  <li class="student-card" data-student-id={id}>
                     {@render studentName(cardLabels.get(id))}
                   </li>
                 {/each}
@@ -209,7 +270,7 @@
       {:else if present.length}
         <ul class="student-grid" aria-label="Students present">
           {#each (order ?? present) as id (id)}
-            <li class="student-card" animate:flip={{ duration: animationDuration(380) }} out:send|global={{ key: id }}>
+            <li class="student-card" data-student-id={id}>
               {@render studentName(cardLabels.get(id))}
             </li>
           {/each}
@@ -267,10 +328,14 @@
             onblur={() => { delete groupInputs[mode] }}
           />
           <span class="field-hint" id={`group-${mode}-preview`}>
-            {describeCapacities(groupCapacities(present.length, groupAmounts[mode], mode))}
+            {describeCapacities(groupCapacities(present.length, groupAmounts[mode], mode, spreadRemainder))}
           </span>
         </div>
       {/each}
+      <label class="remainder-option">
+        <input type="checkbox" checked={spreadRemainder} onchange={event => setSpreadRemainder(event.currentTarget.checked)} />
+        Spread remainder across groups
+      </label>
     </fieldset>
 
     <fieldset class="name-setting">

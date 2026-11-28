@@ -3,22 +3,22 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>OKLCH Visualizer</title>
-    <script type="module" crossorigin src="/classroom-tools/oklch-visualizer/assets/index-DQ2vAeZu.js"></script>
-    <link rel="stylesheet" crossorigin href="/classroom-tools/oklch-visualizer/assets/index-BKkTjnEN.css">
+    <title>Oklch+ Visualizer</title>
+    <script type="module" crossorigin src="/classroom-tools/oklch-visualizer/assets/index-DFQFwgt-.js"></script>
+    <link rel="stylesheet" crossorigin href="/classroom-tools/oklch-visualizer/assets/index-DR3DoW-_.css">
   </head>
   <body>
     <header>
-      <h1>OKLCH Visualizer</h1>
+      <h1>Oklch+ Visualizer</h1>
       <p>
         Explore equidistant palettes, trace the safe gamut edge, and map color progressions across
         pitch ranges.
       </p>
       <div class="color-space-switch" role="group" aria-label="Colour space">
-        <button type="button" class="button-secondary" data-color-space="oklch" aria-pressed="true">OKLCH</button>
-        <button type="button" class="button-secondary" data-color-space="oklch-plus" aria-pressed="false" aria-describedby="color-space-note">Oklch+ <span class="experimental-badge">Experimental</span></button>
+        <button type="button" class="button-secondary" data-color-space="oklch" aria-pressed="false">OKLCH</button>
+        <button type="button" class="button-secondary" data-color-space="oklch-plus" aria-pressed="true" aria-describedby="color-space-note">Oklch+ <span class="experimental-badge">Experimental</span></button>
       </div>
-      <p id="color-space-note" class="info" aria-live="polite">Using standard OKLCH. Switch spaces with the same L/C/H values to compare palettes.</p>
+      <p id="color-space-note" class="info" aria-live="polite">Using experimental Oklch+ lightness and chroma. The same L/C/H values produce different colours; HEX output stays sRGB.</p>
       <a class="color-space-source" href="https://arxiv.org/abs/2606.05255" target="_blank" rel="noopener noreferrer">About Oklch+</a>
     </header>
 
@@ -36,6 +36,7 @@
               <input
                 type="text"
                 id="sweet-spot-value-input"
+                aria-label="Lightness along the gamut edge"
                 class="value-input"
                 value="0.700"
                 disabled
@@ -47,18 +48,18 @@
             </div>
             <button id="find-max-sweet-spot-btn" class="button-secondary" disabled>Find Max</button>
           </div>
-          <input type="range" id="sweet-spot-slider" min="0" max="200" step="1" value="140" disabled />
+          <input type="range" id="sweet-spot-slider" aria-label="Lightness along the gamut edge" min="0" max="200" step="1" value="140" disabled />
         </div>
 
         <div class="control-group">
-          <canvas id="lc-graph-canvas" width="400" height="150"></canvas>
+          <canvas id="lc-graph-canvas" width="400" height="170" role="img" aria-label="Lightness and chroma"></canvas>
         </div>
 
-        <div class="control-group">
+        <fieldset id="lightness-controls" class="control-group" aria-label="Lightness">
           <div class="input-group-header">
             <label for="lightness-slider">Lightness (L)</label>
             <div class="input-with-steppers">
-              <input type="text" id="lightness-value-input" class="value-input" value="0.700" />
+              <input type="text" id="lightness-value-input" aria-label="Lightness value" class="value-input" value="0.700" />
               <div class="stepper-buttons">
                 <button class="stepper" data-for="lightness-slider" data-step="0.005">+</button>
                 <button class="stepper" data-for="lightness-slider" data-step="-0.005">-</button>
@@ -67,13 +68,14 @@
             <button id="find-max-l-btn" class="button-secondary">Find Max</button>
           </div>
           <input type="range" id="lightness-slider" min="0" max="1" step="0.005" value="0.7" />
-        </div>
+          <output id="lightness-status" class="control-feedback" aria-live="polite"></output>
+        </fieldset>
 
-        <div class="control-group">
+        <fieldset id="chroma-controls" class="control-group" aria-label="Chroma">
           <div class="input-group-header">
             <label for="chroma-slider">Chroma (C)</label>
             <div class="input-with-steppers">
-              <input type="text" id="chroma-value-input" class="value-input" value="0.100" />
+              <input type="text" id="chroma-value-input" aria-label="Chroma value" class="value-input" value="0.100" />
               <div class="stepper-buttons">
                 <button class="stepper" data-for="chroma-slider" data-step="0.001">+</button>
                 <button class="stepper" data-for="chroma-slider" data-step="-0.001">-</button>
@@ -81,8 +83,8 @@
             </div>
             <button id="find-max-c-btn" class="button-secondary">Find Max</button>
           </div>
-          <input type="range" id="chroma-slider" min="0" max="0.4" step="0.001" value="0.1" />
-        </div>
+          <input type="range" id="chroma-slider" min="0" max="0.55" step="0.001" value="0.1" />
+        </fieldset>
 
         <div class="control-group">
           <label for="color-count">Number of Colors</label>
@@ -137,7 +139,7 @@
               Hue Turns
             </label>
             <div class="input-with-steppers">
-              <input type="number" id="hue-turns-input" class="value-input" step="0.25" value="2" />
+              <input type="number" id="hue-turns-input" class="value-input" step="any" value="2" />
               <div class="stepper-buttons">
                 <button class="stepper" data-for="hue-turns-input" data-step="0.25">+</button>
                 <button class="stepper" data-for="hue-turns-input" data-step="-0.25">-</button>
@@ -147,7 +149,7 @@
 
           <label class="checkbox-label" for="spiral-per-hue-edge-checkbox">
             <input type="checkbox" id="spiral-per-hue-edge-checkbox" />
-            Use per-hue max chroma (slower)
+            Use per-hue max chroma
           </label>
 
           <div class="control-group">
@@ -165,23 +167,31 @@
         </div>
 
         <div class="control-group">
-          <h3>Hue Gradient</h3>
+          <div class="input-group-header">
+            <label for="start-hue-input">Starting hue (°)</label>
+            <input type="number" id="start-hue-input" class="value-input" min="0" max="360" step="any" value="0" />
+          </div>
           <div class="gradient-container">
-            <div id="hue-markers-container"></div>
+            <div id="hue-markers-container" aria-hidden="true"></div>
             <canvas id="hue-canvas" width="500" height="50"></canvas>
           </div>
-          <p class="info">Click the gradient to change the starting hue.</p>
+          <p class="info">Click the gradient or enter a hue from 0° to 360°.</p>
         </div>
       </div>
 
       <div class="visualizations-panel">
+        <section class="palette-preview" aria-labelledby="preview-heading">
+          <div class="vis-box-header">
+            <h2 id="preview-heading">Live palette</h2>
+            <span id="preview-summary"></span>
+          </div>
+          <div id="palette-strip" aria-hidden="true"></div>
+        </section>
         <div class="vis-box" id="three-d-view-panel">
           <h3>3D Gamut View</h3>
-          <div id="three-d-placeholder">
-            <p class="info">The 3D visualization is interactive and may use more graphics power.</p>
-            <button id="show-three-d-btn" class="button-primary">Show 3D View</button>
+          <div id="three-d-container" aria-busy="true">
+            <p id="three-d-status" class="info" role="status">Loading 3D view…</p>
           </div>
-          <div id="three-d-container" class="hidden"></div>
           <div id="three-d-controls" class="hidden">
             <label class="checkbox-label">
               <input type="checkbox" id="toggle-full-gamut" />
@@ -201,11 +211,11 @@
       <div class="results-panel">
         <div class="vis-box-header">
           <h2>Generated Palette</h2>
-          <label class="checkbox-label" for="flip-palette-checkbox" title="Reverse the palette display order.">
+          <label class="checkbox-label" for="flip-palette-checkbox" title="Reverse the swatches, table, and copied palette.">
             <input type="checkbox" id="flip-palette-checkbox" />
             Flip Order
           </label>
-          <button id="copy-hex-btn" class="button-secondary">Copy Hex Codes</button>
+          <button id="copy-hex-btn" class="button-secondary" title="Copy pitch names, HEX codes, and Oklch+ coordinates as tab-separated values">Copy palette (TSV)</button>
         </div>
         <div id="palette-container" class="palette-grid"></div>
         <div id="palette-table-container" class="table-container">
@@ -216,7 +226,7 @@
                 <th>Color</th>
                 <th>Pitch</th>
                 <th>Hex</th>
-                <th id="palette-space-heading">OKLCH (L, C, H)</th>
+                <th id="palette-space-heading">Oklch+ (L, C, H)</th>
               </tr>
             </thead>
             <tbody id="palette-table-body"></tbody>
@@ -224,6 +234,6 @@
         </div>
       </div>
     </main>
-
+
   </body>
 </html>

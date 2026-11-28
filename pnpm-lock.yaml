@@ -112,6 +112,10 @@ importers:
         version: 7.3.1(@types/node@24.10.13)(tsx@4.21.0)
 
   apps/class-group-shuffler:
+    dependencies:
+      '@classroom-tools/oklch-colors':
+        specifier: workspace:*
+        version: link:../../packages/oklch-colors
     devDependencies:
       '@sveltejs/vite-plugin-svelte':
         specifier: ^6.2.1
@@ -492,6 +496,9 @@ importers:
 
   apps/oklch-visualizer:
     dependencies:
+      '@classroom-tools/oklch-colors':
+        specifier: workspace:*
+        version: link:../../packages/oklch-colors
       culori:
         specifier: ^4.0.1
         version: 4.0.2
@@ -612,6 +619,12 @@ importers:
       typescript:
         specifier: ~5.9.3
         version: 5.9.3
+
+  packages/oklch-colors:
+    dependencies:
+      culori:
+        specifier: ^4.0.1
+        version: 4.0.2
 
   packages/open-middle-core: {}
 

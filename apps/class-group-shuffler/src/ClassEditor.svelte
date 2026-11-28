@@ -65,6 +65,7 @@
       groupCount: Math.min(original?.groupCount ?? 4, roster.length),
       groupSize: original?.groupSize === undefined ? undefined : Math.min(original.groupSize, roster.length),
       groupBy: original?.groupBy,
+      spreadRemainder: original?.spreadRemainder,
       nameDisplay: original?.nameDisplay,
       balanceGrades: original?.balanceGrades,
       rules: original?.rules.filter(rule => rule.students.every(id => ids.has(id))) ?? [],

@@ -14,20 +14,26 @@ export function shuffled<T>(items: readonly T[]): T[] {
   return result
 }
 
-export function groupCapacities(students: number, requested: number, groupBy: GroupBy = 'count'): number[] {
+export function groupCapacities(
+  students: number,
+  requested: number,
+  groupBy: GroupBy = 'count',
+  spreadRemainder = false,
+): number[] {
   if (students === 0) return []
   const amount = Math.min(requested, students)
 
-  if (groupBy === 'size') {
+  if (groupBy === 'size' && !spreadRemainder) {
     const sizes = Array<number>(Math.floor(students / amount)).fill(amount)
     const remainder = students % amount
     if (remainder) sizes.push(remainder)
     return sizes
   }
 
-  const smallSize = Math.floor(students / amount)
-  const largerGroups = students % amount
-  return Array.from({ length: amount }, (_, i) => smallSize + Number(i < largerGroups))
+  const count = groupBy === 'size' ? Math.ceil(students / amount) : amount
+  const smallSize = Math.floor(students / count)
+  const largerGroups = students % count
+  return Array.from({ length: count }, (_, i) => smallSize + Number(i < largerGroups))
 }
 
 export function describeCapacities(capacities: readonly number[]): string {
@@ -43,10 +49,11 @@ export function makeGroups(
   rules: readonly PairingRule[],
   grades?: ReadonlyMap<string, number>,
   groupBy: GroupBy = 'count',
+  spreadRemainder = false,
 ): Grouping {
   if (present.length === 0) return { groups: [] }
 
-  const capacities = groupCapacities(present.length, requested, groupBy)
+  const capacities = groupCapacities(present.length, requested, groupBy, spreadRemainder)
 
   // Build connected components from the active must-work-together rules.
   const parents = new Map(present.map(id => [id, id]))

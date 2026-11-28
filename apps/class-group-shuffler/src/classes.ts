@@ -14,6 +14,7 @@ export type Classroom = {
   groupCount: number
   groupSize?: number
   groupBy?: GroupBy
+  spreadRemainder?: boolean
   nameDisplay?: NameDisplay
   balanceGrades?: boolean
   rules: PairingRule[]

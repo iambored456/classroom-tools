@@ -1,10 +1,10 @@
 import { meshes, floorHeight, floorUp, visibleSurface } from './geometry'
-import { dieCaption, faceLabel, type PhysicalDie } from './roll'
+import type { PhysicalDie } from './roll'
 
 import type { DiePose } from './throw-motion'
 
 export function drawTray(ctx: CanvasRenderingContext2D, width: number, height: number, radius: number,
-  dice: readonly PhysicalDie[], poses: readonly DiePose[], settled: boolean, captionWidth: number) {
+  dice: readonly PhysicalDie[], poses: readonly DiePose[]) {
   ctx.clearRect(0, 0, width, height)
   for (const { index, x, y, lift, spin, yaw } of [...poses].sort((a,b) => a.y-b.y)) {
     const die = dice[index]
@@ -56,12 +56,5 @@ export function drawTray(ctx: CanvasRenderingContext2D, width: number, height: n
       ctx.restore()
     }
     ctx.restore()
-    if (settled) {
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      ctx.font = 'bold ' + Math.min(15, Math.max(11, radius*.28)) + 'px "Atkinson Hyperlegible Next", sans-serif'
-      ctx.fillStyle = '#e1f4e9'
-      ctx.fillText(dieCaption(die) + ' · ' + faceLabel(die), x, y + radius + 8, captionWidth)
-    }
   }
 }

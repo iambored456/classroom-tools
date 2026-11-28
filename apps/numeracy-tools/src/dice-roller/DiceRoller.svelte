@@ -4,7 +4,6 @@
   // Keep this tab's session when a teacher visits the catalogue and comes back.
   let draft = $state.raw<Pool>({})
   let current = $state.raw<Roll | null>(null)
-  let previous = $state.raw<Pool | null>(null)
   let history = $state.raw<readonly Roll[]>([])
   let sound = $state(false), motionOverride = $state<boolean | null>(null)
   let sequence = 0
@@ -24,6 +23,11 @@
 
   let count = $derived(poolSize(draft))
   let pending = $state.raw<Roll | null>(null)
+  let held = $state.raw<Roll | null>(null)
+  let holdStart = $state<number | null>(null)
+  let heldSeconds = $state<number>()
+  let press = $state<number | string | null>(null)
+  let holdTimer: ReturnType<typeof setTimeout> | undefined
   let lastActivation = -Infinity
   let timeout: ReturnType<typeof setTimeout> | undefined
   let announcement = $state('')
@@ -31,7 +35,7 @@
   let animate = $derived(motionOverride ?? (!motion.systemReducedMotion && !motion.reducedMotion))
   let projecting = $state(false), wasFullscreen = false
   let root: HTMLElement, trayHeading: HTMLHeadingElement
-  let againButton = $state<HTMLButtonElement>()
+  let rollButton = $state<HTMLButtonElement>()
   let audio: AudioContext | undefined
   let focusOnSettle = false
   const clock = new Intl.DateTimeFormat(undefined, {hour:'numeric', minute:'2-digit', second:'2-digit'})
@@ -59,16 +63,44 @@
     if (t-lastClack < .045) return
     lastClack = t
     const pitch = { felt: 290, wall: 420, die: 540 }[surface] + Math.random()*110
+    playKnock(ctx, ctx.destination, t, pitch, strength, .05)
+  }
+
+  function playKnock(ctx: AudioContext, output: AudioNode, t: number, pitch: number, strength: number, duration: number) {
     const tone = ctx.createOscillator(), gain = ctx.createGain()
     tone.type = 'triangle'
     tone.frequency.setValueAtTime(pitch, t)
-    tone.frequency.exponentialRampToValueAtTime(pitch*.42, t+.043)
+    tone.frequency.exponentialRampToValueAtTime(pitch*.42, t+duration*.86)
     gain.gain.setValueAtTime(.11*strength, t)
-    gain.gain.exponentialRampToValueAtTime(.0001, t+.05)
-    tone.connect(gain).connect(ctx.destination)
+    gain.gain.exponentialRampToValueAtTime(.0001, t+duration)
+    tone.connect(gain).connect(output)
     tone.onended = () => { tone.disconnect(); gain.disconnect() }
-    tone.start(t); tone.stop(t+.055)
+    tone.start(t); tone.stop(t+duration+.005)
   }
+
+  $effect(() => {
+    if (!held || !sound || !audio) return
+    const ctx = audio
+    const rumble = ctx.createGain()
+    rumble.connect(ctx.destination)
+    let next = ctx.currentTime
+    // Schedule overlapping, slightly varied knocks on the audio clock for a steady rumble.
+    function fill() {
+      if (ctx.state !== 'running' || document.hidden) return
+      next = Math.max(next, ctx.currentTime)
+      while (next < ctx.currentTime+.10) {
+        playKnock(ctx, rumble, next, 260+Math.random()*180, .32+Math.random()*.25, .085)
+        next += .024+Math.random()*.019
+      }
+    }
+    fill()
+    const timer = setInterval(fill, 40)
+    return () => {
+      clearInterval(timer)
+      rumble.gain.setTargetAtTime(0, ctx.currentTime, .004)
+      setTimeout(() => rumble.disconnect(), 25)
+    }
+  })
 
   function settle(id: number, interactive = true) {
     if (!pending || pending.id !== id) return
@@ -82,23 +114,46 @@
     if (!hadContact) clatter(.65)
     if (focusOnSettle) {
       focusOnSettle = false
-      void tick().then(() => againButton?.focus({preventScroll: true}))
+      void tick().then(() => rollButton?.focus({preventScroll: true}))
     }
   }
 
-  function roll(pool: Pool | null, event: MouseEvent) {
-    if (!pool || !poolSize(pool) || pending || event.detail > 1 || performance.now()-lastActivation < 300) return
+  function beginPress(source: number | string) {
+    if (!count || pending || press !== null) return
+    press = source
+    enableAudio()
+    holdTimer = setTimeout(() => {
+      held = makeRoll(draft, sequence+1)
+      holdStart = performance.now()
+      if (trayHeading.getBoundingClientRect().bottom < 0) trayHeading.scrollIntoView({block:'start', behavior:'instant'})
+    }, 220)
+  }
+
+  function cancelPress() {
+    clearTimeout(holdTimer)
+    press = null
+    held = null
+    holdStart = null
+  }
+
+  function throwPool(keyboard: boolean) {
+    if (!count || pending || performance.now()-lastActivation < 300) { cancelPress(); return }
+    const record = held ?? makeRoll(draft, sequence+1)
+    heldSeconds = holdStart === null ? undefined : (performance.now()-holdStart)/1000
+    cancelPress()
+    sequence = record.id
     lastActivation = performance.now()
-    const record = makeRoll(pool, ++sequence)
-    focusOnSettle = event.detail === 0
+    focusOnSettle = keyboard
     enableAudio()
     hadContact = false
-    previous = record.pool
-    draft = {}
     pending = record
     if (!animate || document.hidden) settle(record.id)
     else timeout = setTimeout(() => settle(record.id), throwDuration + 180)
     if (trayHeading.getBoundingClientRect().bottom < 0) trayHeading.scrollIntoView({block:'start', behavior:'instant'})
+  }
+
+  function release(source: number | string) {
+    if (press === source) throwPool(typeof source === 'string')
   }
 
   function toggleMotion() {
@@ -115,6 +170,7 @@
     wasFullscreen = !!document.fullscreenElement
   }
   onDestroy(() => {
+    cancelPress()
     if (pending) settle(pending.id, false)
     clearTimeout(timeout)
     if (wasFullscreen) void setAppFullscreen(root, false).catch(() => {})
@@ -122,8 +178,9 @@
   })
 </script>
 
+<svelte:window onblur={cancelPress} onkeydown={event => { if (event.key === 'Escape') cancelPress() }} />
 <svelte:document onfullscreenchange={fullscreenChanged}
-  onvisibilitychange={() => { if (document.hidden && pending) settle(pending.id) }} />
+  onvisibilitychange={() => { if (document.hidden) { cancelPress(); if (pending) settle(pending.id) } }} />
 
 <main class="dice-roller" class:projecting bind:this={root}>
   <div class="roller-title">
@@ -136,21 +193,18 @@
     <section class="tray-panel" aria-labelledby="tray-heading">
       <div class="panel-heading">
         <h2 id="tray-heading" bind:this={trayHeading}>Rolling tray</h2>
-        <button class="quiet" disabled={!current || !!pending} onclick={() => { current = null }}>Clear tray</button>
+        <button class="quiet" disabled={press !== null || !current || !!pending} onclick={() => { current = null }}>Clear tray</button>
       </div>
-      <DiceTray record={pending ?? current} moving={!!pending} {settle} onImpact={clatter} />
+      <DiceTray record={held ?? pending ?? current} {holdStart} {heldSeconds} motion={animate} moving={!!pending} {settle} onImpact={clatter} />
       <div class="readout" aria-label="Roll result">
-        <div class="total-block"><span>Total</span><strong>{pending || !current ? '—' : current.total}</strong></div>
+        <div class="total-block"><span>Total</span><strong>{held || pending || !current ? '—' : current.total}</strong></div>
         <div class="arithmetic">
-          {#if pending}<b>Rolling…</b><span>{expression(pending.pool)}</span>
+          {#if held}<b>Release to throw</b><span>{expression(held.pool)}</span>
+          {:else if pending}<b>Rolling…</b><span>{expression(pending.pool)}</span>
           {:else if current}<b>{current.outcomes.map(die => die.value).join(' + ')}</b><span>{expression(current.pool)}</span>
           {:else}<span>Individual values appear here.</span>{/if}
         </div>
-        {#if previous && !count}
-          <button class="repeat" bind:this={againButton} disabled={!!pending} onclick={event => roll(previous, event)}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg>Roll again
-          </button>
-        {/if}
+
       </div>
     </section>
     <section class="pool-panel" aria-labelledby="pool-heading">
@@ -158,13 +212,13 @@
       <div class="die-picker">
         {#each pickerOrder as sides}
           <div class="die-tile" class:selected={draft[sides]}>
-            <button class="add-die" aria-label={'Add ' + descriptions[sides] + ' die'} disabled={!!pending || count >= poolLimit}
+            <button class="add-die" aria-label={'Add ' + descriptions[sides] + ' die'} disabled={press !== null || !!pending || count >= poolLimit}
               onclick={() => edit(sides, 1)} oncontextmenu={event => {event.preventDefault(); edit(sides,-1)}}>
               <DieIcon {sides}/><span>d{sides}</span>
               {#if draft[sides]}<b class="badge" aria-label={'Quantity ' + draft[sides]}>×{draft[sides]}</b>{/if}
             </button>
             {#if draft[sides]}
-              <button class="subtract" disabled={!!pending} aria-label={'Remove one ' + descriptions[sides] + ' die'} onclick={() => edit(sides,-1)}>−</button>
+              <button class="subtract" disabled={press !== null || !!pending} aria-label={'Remove one ' + descriptions[sides] + ' die'} onclick={() => edit(sides,-1)}>−</button>
             {/if}
           </div>
         {/each}
@@ -173,11 +227,33 @@
         <p class="draft-expression" aria-label="Selected dice">{count ? expression(draft) : 'No dice selected'}</p>
         {#if count === poolLimit}<p class="limit-note">30-die limit reached. Remove a die to add another.</p>{/if}
         <div class="roll-actions">
-          <button class="roll" disabled={!count || !!pending} onclick={event => roll(draft, event)}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 8.5h.1m3.4 3.5h.1m3.4 3.5h.1" stroke-width="2.8"/></svg>Roll
+          <button class="roll" bind:this={rollButton} disabled={!count || !!pending} aria-label="Roll"
+            aria-describedby="roll-gesture" onpointerdown={event => {
+              if (event.button !== 0 || !event.isPrimary || press !== null) return
+              event.currentTarget.setPointerCapture(event.pointerId)
+              beginPress(event.pointerId)
+            }}
+            onpointerup={event => release(event.pointerId)}
+            onpointercancel={event => { if (press === event.pointerId) cancelPress() }}
+            onlostpointercapture={event => { if (press === event.pointerId) cancelPress() }}
+            oncontextmenu={event => event.preventDefault()}
+            onblur={() => { if (typeof press === 'string') cancelPress() }}
+            onkeydown={event => {
+              if (event.key !== ' ' && event.key !== 'Enter') return
+              event.preventDefault()
+              if (!event.repeat) beginPress(event.key)
+            }}
+            onkeyup={event => {
+              if (event.key !== ' ' && event.key !== 'Enter') return
+              event.preventDefault()
+              release(event.key)
+            }}
+            onclick={event => { if (event.detail === 0 && press === null) throwPool(true) }}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 8.5h.1m3.4 3.5h.1m3.4 3.5h.1" stroke-width="2.8"/></svg>{held ? 'Release' : 'Roll'}
           </button>
-          <button class="reset" disabled={!count || !!pending} onclick={() => draft = {}}>Reset selection</button>
+          <button class="reset" disabled={press !== null || !count || !!pending} onclick={() => draft = {}}>Reset selection</button>
         </div>
+        <p id="roll-gesture">Hold Roll to jumble. Release to throw.</p>
       </div>
       <div class="preferences">
         <button aria-label="Roll sound" aria-pressed={sound} onclick={() => { sound = !sound; enableAudio() }}>

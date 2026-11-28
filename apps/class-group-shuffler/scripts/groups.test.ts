@@ -62,6 +62,23 @@ test('uses exact sizes and a remainder while still honoring rules', () => {
   assert.ok(linked?.includes('1') && !linked.includes('2'))
 })
 
+test('spreads a size-based remainder across the same number of groups', () => {
+  const students = Array.from({ length: 26 }, (_, index) => String(index))
+  assert.equal(describeCapacities(groupCapacities(26, 4, 'size', true)), '5 groups of 4 · 2 groups of 3')
+  assert.deepEqual(groupCapacities(24, 4, 'size', true), [4, 4, 4, 4, 4, 4])
+  assert.deepEqual(groupCapacities(26, 7, 'count', true), groupCapacities(26, 7, 'count'))
+
+  const result = makeGroups(students, 4, [
+    { kind: 'together', students: ['0', '1'] },
+    { kind: 'apart', students: ['1', '2'] },
+  ], undefined, 'size', true)
+  assert.ok('groups' in result)
+  assert.deepEqual(result.groups.map(group => group.length).sort(), [3, 3, 4, 4, 4, 4, 4])
+  assert.deepEqual(result.groups.flat().sort(), students.sort())
+  const linked = result.groups.find(group => group.includes('0'))
+  assert.ok(linked?.includes('1') && !linked.includes('2'))
+})
+
 test('distributes high, middle, and low marks across groups and ignores an absent grade', () => {
   const grades = new Map([
     ['h1', 98], ['h2', 95], ['h3', 94],

@@ -4,10 +4,11 @@ import { loadGroups } from '../src/storage'
 import { DIFFICULTIES, type WordGroup } from '../src/types'
 
 const groups = createStarterGroups()
-assert.equal(groups.length, 108)
+assert.equal(groups.length, 119)
 assert.equal(new Set(groups.map((group) => group.id)).size, groups.length)
+const expectedCounts = { easy: 43, medium: 28, hard: 24, tricky: 24 }
 for (const difficulty of DIFFICULTIES) {
-  assert.equal(groups.filter((group) => group.difficulty === difficulty).length, difficulty === 'easy' ? 36 : 24)
+  assert.equal(groups.filter((group) => group.difficulty === difficulty).length, expectedCounts[difficulty])
 }
 for (const group of groups) {
   assert.equal(group.words.length, 4)
@@ -76,8 +77,8 @@ try {
   const saved = groups.slice(0, 96).map((group) => savedVersions.get(group.id) ?? group)
   entries.set(key, JSON.stringify([...saved, custom]))
   const loaded = loadGroups()
-  assert.equal(loaded.length, 109)
-  assert.deepEqual(loaded.slice(-12), groups.slice(-12), 'Append the newly added Easy groups')
+  assert.equal(loaded.length, groups.length + 1)
+  assert.deepEqual(loaded.slice(saved.length + 1), groups.slice(saved.length), 'Append new starter groups')
   assert.deepEqual(loaded.find((group) => group.id === silentK.id), { ...silentK, enabled: true })
   assert.deepEqual(loaded.find((group) => group.id === oldFruits.id), refreshedFruits)
   assert.deepEqual(loaded.find((group) => group.id === oldVehicles.id), { ...roadVehicles, enabled: false })

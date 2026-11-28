@@ -2,7 +2,7 @@
   import { exitDoorPath } from '../../../packages/navigation-icons/index'
 
   let { name, size = 20 }: {
-    name: 'arrow' | 'door' | 'home' | 'close' | 'edit' | 'groups' | 'plus' | 'settings' | 'shuffle'
+    name: 'arrow' | 'door' | 'home' | 'close' | 'edit' | 'groups' | 'plus' | 'settings' | 'shuffle' | 'sun' | 'moon'
     size?: number
   } = $props()
 </script>
@@ -27,5 +27,10 @@
     <circle cx="12" cy="12" r="3" />
   {:else if name === 'shuffle'}
     <path d="M3 6h3c4 0 8 12 12 12h3m-4-4 4 4-4 4M3 18h3c4 0 8-12 12-12h3m-4-4 4 4-4 4" />
+  {:else if name === 'sun'}
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4m0-14.2-1.4 1.4M6.3 17.7l-1.4 1.4" />
+  {:else if name === 'moon'}
+    <path d="M20.8 14.1A8.9 8.9 0 0 1 9.9 3.2a9 9 0 1 0 10.9 10.9Z" />
   {/if}
 </svg>

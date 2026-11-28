@@ -2,6 +2,7 @@ import { createFallbackFillLayout } from './fillLayout.ts';
 import { State } from './state.ts';
 
 const BAR_COUNT = 5;
+const CANDLE_SMOKE_DURATION_MS = 5000;
 const CANDLE_TINT_COLORS = State.SAND_COLORS;
 const MODE_ACCENTS = {
     candle: '#ffbd73',
@@ -109,7 +110,7 @@ function createBarModel(layoutBar, index) {
     return {
         ...layoutBar,
         index,
-        candleLean: (random() - 0.5) * 0.08,
+        flameLean: (random() - 0.5) * 0.16,
         dripOffset: random() * Math.PI * 2,
         bubbleOffsets: Array.from({ length: 24 }, (_, bubbleIndex) => ({
             seed: random(),
@@ -291,12 +292,12 @@ function drawCandleBar(ctx, bar, state, timestamp) {
     const shadowRgb = hexToRgb('#8c6b3f');
     const flameRgb = hexToRgb('#ffb347');
     const meltedRatio = getStageProgress(state);
-    const remainingHeight = state.status === 'future'
-        ? innerBar.height * 0.94
-        : lerp(innerBar.height * 0.94, 0, meltedRatio);
-    const candleWidth = innerBar.width * 0.62;
+    const fullHeight = innerBar.height * 0.94;
+    const remainingHeight = fullHeight * (1 - meltedRatio);
+    const candleWidth = Math.min(innerBar.width * 0.62, fullHeight * 0.48);
     const candleBaseY = innerBar.yBottom - 1;
-    const candleX = innerBar.x + ((innerBar.width - candleWidth) / 2) + (state.status === 'current' ? Math.sin(timestamp * 0.0015 + bar.dripOffset) * bar.candleLean : 0);
+    const wickX = innerBar.x + innerBar.width / 2;
+    const candleX = wickX - candleWidth / 2;
     const candleY = candleBaseY - remainingHeight;
     const waxPoolWidth = candleWidth * lerp(0.78, 1.08, meltedRatio);
     const waxPoolHeight = Math.max(4, innerBar.height * 0.05);
@@ -309,6 +310,31 @@ function drawCandleBar(ctx, bar, state, timestamp) {
 
     ctx.save();
     ctx.globalAlpha = state.status === 'future' ? 0.96 : state.status === 'completed' ? 0.94 : 1;
+    const rimDepth = Math.min(candleWidth * 0.095, remainingHeight / 4);
+    const wickBaseY = remainingHeight > 1 ? candleY + rimDepth : candleBaseY - 1;
+    const wickY = wickBaseY - clamp(candleWidth * 0.16, 3, 8);
+    const flicker = 1 + Math.sin(timestamp * 0.009 + bar.dripOffset) * 0.045;
+    const finalBurnScale = lerp(0.68, 1, clamp((1 - meltedRatio) / 0.16, 0, 1));
+    const flameHeight = candleWidth * 0.77 * flicker * finalBurnScale;
+    const flameWidth = flameHeight * 0.31;
+
+    if (state.status === 'current') {
+        const glowY = wickY - flameHeight * 0.38;
+        const radiusX = Math.min(candleWidth * 1.8, bar.width * 0.48);
+        const radiusY = Math.min(radiusX, glowY, ctx.canvas.height / StageVisualization.dpr - glowY);
+        ctx.save();
+        ctx.translate(wickX, glowY);
+        ctx.scale(radiusX, Math.max(1, radiusY));
+        const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+        glow.addColorStop(0, rgba(flameRgb, 0.46));
+        glow.addColorStop(0.26, rgba(flameRgb, 0.22));
+        glow.addColorStop(0.7, rgba(flameRgb, 0.045));
+        glow.addColorStop(1, rgba(flameRgb, 0));
+        ctx.fillStyle = glow;
+        ctx.fillRect(-1, -1, 2, 2);
+        ctx.restore();
+    }
+
     ctx.fillStyle = rgba(shadowRgb, 0.22);
     ctx.beginPath();
     ctx.ellipse(innerBar.x + (innerBar.width / 2), candleBaseY + 4, waxPoolWidth * 0.66, waxPoolHeight * 0.34, 0, 0, Math.PI * 2);
@@ -327,7 +353,16 @@ function drawCandleBar(ctx, bar, state, timestamp) {
     if (remainingHeight > 1) {
         ctx.fillStyle = bodyGradient;
         ctx.beginPath();
-        addRoundedRectPath(ctx, candleX, candleY, candleWidth, remainingHeight, Math.min(14, candleWidth / 2));
+        ctx.moveTo(candleX, candleY + rimDepth);
+        ctx.ellipse(wickX, candleY + rimDepth, candleWidth / 2, rimDepth, 0, Math.PI, 2 * Math.PI);
+        ctx.lineTo(candleX + candleWidth, candleBaseY - rimDepth);
+        ctx.ellipse(wickX, candleBaseY - rimDepth, candleWidth / 2, rimDepth, 0, 0, Math.PI);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = rgba(tintedHighlightRgb, 0.94);
+        ctx.beginPath();
+        ctx.ellipse(wickX, candleY + rimDepth, candleWidth / 2, rimDepth, 0, 0, 2 * Math.PI);
         ctx.fill();
     }
 
@@ -346,9 +381,6 @@ function drawCandleBar(ctx, bar, state, timestamp) {
         }
     }
 
-    const wickX = candleX + (candleWidth / 2);
-    const wickBaseY = remainingHeight > 1 ? candleY + 3 : candleBaseY - 1;
-    const wickY = wickBaseY - 9;
     ctx.strokeStyle = rgba(darken(shadowRgb, 20), state.status === 'future' ? 0.45 : 0.9);
     ctx.lineWidth = Math.max(1.2, candleWidth * 0.06);
     ctx.beginPath();
@@ -357,33 +389,21 @@ function drawCandleBar(ctx, bar, state, timestamp) {
     ctx.stroke();
 
     if (state.status === 'current') {
-        const flicker = 0.85 + (Math.sin(timestamp * 0.017 + bar.dripOffset) * 0.08);
-        const flameHeight = candleWidth * 0.68 * flicker;
-        const flameWidth = candleWidth * 0.34 * flicker;
-        const glowRadius = Math.max(candleWidth * 4.6, innerBar.height * 2.35);
-        const glow = ctx.createRadialGradient(wickX, wickY - flameHeight * 0.55, 0, wickX, wickY - flameHeight * 0.18, glowRadius);
-        glow.addColorStop(0, rgba(flameRgb, 0.42));
-        glow.addColorStop(0.24, rgba(flameRgb, 0.24));
-        glow.addColorStop(0.58, rgba(flameRgb, 0.13));
-        glow.addColorStop(0.82, rgba(flameRgb, 0.055));
-        glow.addColorStop(1, 'rgba(255, 179, 71, 0)');
-        ctx.fillStyle = glow;
+        const tipX = wickX + flameHeight * (bar.flameLean + Math.sin(timestamp * 0.003 + bar.dripOffset) * 0.05);
+        const tipY = wickY - flameHeight;
         ctx.beginPath();
-        ctx.arc(wickX, wickY - flameHeight * 0.2, glowRadius, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.beginPath();
-        ctx.moveTo(wickX, wickY - flameHeight);
-        ctx.bezierCurveTo(wickX + flameWidth, wickY - flameHeight * 0.45, wickX + flameWidth * 0.7, wickY + flameHeight * 0.25, wickX, wickY + flameHeight * 0.45);
-        ctx.bezierCurveTo(wickX - flameWidth * 0.7, wickY + flameHeight * 0.25, wickX - flameWidth, wickY - flameHeight * 0.45, wickX, wickY - flameHeight);
+        ctx.moveTo(tipX, tipY);
+        ctx.bezierCurveTo(wickX + flameWidth * 0.4, tipY + flameHeight * 0.33, wickX + flameWidth * 1.5, wickY, wickX, wickY);
+        ctx.bezierCurveTo(wickX - flameWidth * 1.4, wickY, wickX - flameWidth * 0.65, tipY + flameHeight * 0.55, tipX, tipY);
         ctx.fillStyle = rgba(flameRgb, 0.96);
         ctx.fill();
 
         ctx.beginPath();
-        ctx.ellipse(wickX, wickY - flameHeight * 0.45, flameWidth * 0.42, flameHeight * 0.32, 0, 0, Math.PI * 2);
+        ctx.ellipse(wickX, wickY - flameHeight * 0.27, flameWidth * 0.33, flameHeight * 0.2, 0, 0, Math.PI * 2);
         ctx.fillStyle = 'rgba(255, 244, 214, 0.82)';
         ctx.fill();
-    } else if (state.status === 'completed' && state.isPreviousToCurrent) {
+    } else if (state.isPreviousToCurrent && state.elapsedSinceEndMs < CANDLE_SMOKE_DURATION_MS) {
+        ctx.globalAlpha *= 1 - clamp(state.elapsedSinceEndMs / CANDLE_SMOKE_DURATION_MS, 0, 1);
         drawCandleSmokePuffs(ctx, wickX, wickY, candleWidth, timestamp, bar);
     }
 
@@ -730,33 +750,6 @@ function drawPlantingGround(ctx, innerBar) {
     ctx.fill();
 }
 
-function drawCandleWallLine(ctx, bars) {
-    if (!Array.isArray(bars) || bars.length === 0) return;
-
-    const firstBar = bars[0];
-    const lastBar = bars[bars.length - 1];
-    const minX = firstBar.x;
-    const maxX = lastBar.x + lastBar.width;
-    const averageBottom = bars.reduce((sum, bar) => sum + bar.yBottom, 0) / bars.length;
-    const averageHeight = bars.reduce((sum, bar) => sum + bar.height, 0) / bars.length;
-    const wallLineY = averageBottom - (averageHeight * 0.12);
-
-    ctx.save();
-    ctx.strokeStyle = 'rgba(255, 226, 176, 0.14)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(minX, wallLineY);
-    ctx.lineTo(maxX, wallLineY);
-    ctx.stroke();
-
-    const floorGlow = ctx.createLinearGradient(0, wallLineY, 0, averageBottom + 8);
-    floorGlow.addColorStop(0, 'rgba(255, 188, 94, 0.055)');
-    floorGlow.addColorStop(1, 'rgba(255, 188, 94, 0)');
-    ctx.fillStyle = floorGlow;
-    ctx.fillRect(minX, wallLineY, maxX - minX, Math.max(1, averageBottom + 8 - wallLineY));
-    ctx.restore();
-}
-
 function drawMode(ctx, bar, state, mode, timestamp) {
     const innerBar = insetBar(bar, Math.max(4, bar.width * 0.06), 4);
 
@@ -926,10 +919,6 @@ export const StageVisualization = {
         const previousSmokingIndex = currentBarIndex > 0 ? currentBarIndex - 1 : -1;
 
         ctx.clearRect(0, 0, StageVisualization.width, StageVisualization.height);
-
-        if (StageVisualization.mode === 'candle') {
-            drawCandleWallLine(ctx, StageVisualization.bars);
-        }
 
         StageVisualization.bars.forEach((bar, index) => {
             const barState = state.bars[index] || { index, status: 'future', progress: 0 };

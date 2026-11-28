@@ -63,7 +63,8 @@ button:disabled { cursor: default; opacity: .5; }
 svg { flex: none; }
 
 .shell {
-  width: min(100% - 3rem, 75rem);
+  --page-width: min(100% - 3rem, 75rem);
+  width: var(--page-width);
   margin-inline: auto;
   padding-bottom: 3.5rem;
 }
@@ -236,6 +237,7 @@ h2 { font-size: clamp(1.28rem, 2.4vw, 1.65rem); letter-spacing: -.025em; }
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   padding-block: 1.5rem;
+  padding-inline: clamp(.75rem, 2vw, 1.5rem);
 }
 .class-header h1 { min-width: 0; font-size: clamp(1.35rem, 3vw, 2.25rem); }
 .board-tools { display: flex; flex-wrap: wrap; gap: .55rem; }
@@ -250,6 +252,7 @@ h2 { font-size: clamp(1.28rem, 2.4vw, 1.65rem); letter-spacing: -.025em; }
 }
 
 .class-shell {
+  width: 100%;
   display: flex;
   flex-direction: column;
   min-height: 100vh;
@@ -263,16 +266,11 @@ h2 { font-size: clamp(1.28rem, 2.4vw, 1.65rem); letter-spacing: -.025em; }
   flex: 1;
 }
 
-.board-stage { position: relative; }
-.board-stage.has-groups > .student-grid {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
 .student-grid, .group-grid { display: grid; flex: 1; }
 .student-grid, .group ul { padding: 0; margin: 0; list-style: none; }
 .student-grid {
+  width: var(--page-width);
+  margin-inline: auto;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   grid-auto-rows: minmax(4.4rem, 1fr);
   gap: .75rem;
@@ -288,7 +286,7 @@ h2 { font-size: clamp(1.28rem, 2.4vw, 1.65rem); letter-spacing: -.025em; }
   min-width: 0;
   border: 1px solid var(--line);
   border-radius: .65rem;
-  background: var(--card-bg);
+  background: color-mix(in srgb, var(--card-bg) 58%, transparent);
   box-shadow: 0 2px 0 #0002;
 }
 
@@ -299,28 +297,41 @@ h2 { font-size: clamp(1.28rem, 2.4vw, 1.65rem); letter-spacing: -.025em; }
   font-size: 1.25rem;
   font-weight: 700;
   line-height: 1.08;
+  -webkit-text-stroke: clamp(1.5px, .08em, 3.5px) #000;
+  paint-order: stroke fill;
 }
+
+:root[data-theme="light"] .student-name { -webkit-text-stroke-width: 0; }
 
 .group-grid { grid-template-columns: repeat(var(--group-columns), minmax(0, 1fr)); }
 .group {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  background: var(--lilac);
+  background: var(--group-color);
   border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
   border-radius: .95rem;
 }
-.group:nth-child(4n + 2) { background: var(--mint); }
-.group:nth-child(4n + 3) { background: var(--gold); }
-.group:nth-child(4n + 4) { background: var(--rose); }
-.group h2 { font-size: 1.35rem; line-height: 1.65; text-align: center; }
+.group h2 { display: grid; place-items: center; min-height: 1.65em; font-size: 2.7rem; color: #211b2b; }
+.group-number {
+  display: grid;
+  place-items: center;
+  min-width: 1.45em;
+  aspect-ratio: 1;
+  padding-inline: .125em;
+  border: 4px solid currentColor;
+  border-radius: 50%;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
 .group ul {
   display: grid;
   flex: 1;
   grid-auto-rows: minmax(2.5rem, 1fr);
   gap: .55rem;
+  padding: .4rem clamp(.375rem, 1vw, 1rem) .55rem;
 }
-.group .student-card { background: var(--group-card-bg); }
+.group .student-card { background: color-mix(in srgb, var(--group-card-bg) 58%, transparent); }
 
 dialog {
   width: min(100% - 2rem, 37rem);
@@ -372,8 +383,9 @@ textarea { resize: vertical; }
 }
 
 .count-setting.active { border-color: var(--focus); background: var(--card-bg); }
-.group-choice { display: flex; gap: .5rem; align-items: center; font-weight: 700; }
-.group-choice input { accent-color: var(--accent); width: 1.06rem; height: 1.06rem; margin: 0; flex: none; }
+.group-choice, .remainder-option { display: flex; gap: .5rem; align-items: center; font-weight: 700; }
+.group-choice input, .remainder-option input { accent-color: var(--accent); width: 1.06rem; height: 1.06rem; margin: 0; flex: none; }
+.remainder-option { padding: .35rem .6rem; cursor: pointer; }
 .name-setting { display: grid; gap: .5rem; padding: 0; margin: 0; border: 0; }
 .name-setting legend { padding: 0; margin-bottom: .55rem; font-weight: 700; }
 .name-option { display: flex; align-items: center; gap: .55rem; padding: .6rem; background: var(--card-bg); border: 1px solid var(--line); border-radius: .55rem; cursor: pointer; }
@@ -399,7 +411,7 @@ textarea { resize: vertical; }
 }
 
 @media (max-width: 33rem) {
-  .shell { width: calc(100% - 1.5rem); }
+  .shell { --page-width: calc(100% - 1.5rem); }
   .site-header { min-height: 3.65rem; }
   .class-header { grid-template-columns: auto minmax(0, 1fr); gap: .7rem; padding-block: .85rem; }
   .board-tools { grid-column: 1 / -1; gap: .4rem; }

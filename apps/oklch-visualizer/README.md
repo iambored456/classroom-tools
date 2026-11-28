@@ -4,7 +4,9 @@ The refactored app now builds as part of the `classroom-tools` monorepo and is p
 The selector below the title switches between standard OKLCH and experimental Oklch+.
 Slider values are interpreted in the selected space, so switching with the same values changes
 the colours. Palettes, spiral lightness steps, gamut searches, the LC graph, and 3D coordinates
-all use the selected space. Copied TSV includes a `space` column; HEX output remains sRGB.
+all use the selected space. The live strip, swatches, table, and copied TSV share the displayed
+order. The TSV includes the original zero-based index, sRGB HEX, space, L, C, H, and pitch.
+Find Max and the locked edge use whole chroma slider steps and check the generated hues.
 Oklch+ chroma uses a 0–0.55 plotting range (OKLCH uses 0–0.4); values above 0.4 are clamped
 when switching back to OKLCH. Neither plotting range guarantees a colour is in gamut.
 

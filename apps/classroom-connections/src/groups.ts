@@ -303,6 +303,19 @@ const STARTER_GROUPS: StarterGroup[] = [
   { title: 'Words for size', words: ['Tiny', 'Small', 'Big', 'Huge'], difficulty: 'easy' },
   { title: 'Dishes and drinkware', words: ['Plate', 'Bowl', 'Cup', 'Mug'], difficulty: 'easy' },
   { title: 'Eating utensils', words: ['Fork', 'Spoon', 'Knife', 'Chopsticks'], difficulty: 'easy' },
+
+  { title: 'Family members', words: ['Mom', 'Dad', 'Brother', 'Sister'], difficulty: 'easy' },
+  { title: 'Times of day', words: ['Morning', 'Afternoon', 'Evening', 'Midnight'], difficulty: 'easy' },
+  { title: 'Parts of the face', words: ['Nose', 'Mouth', 'Cheek', 'Chin'], difficulty: 'easy' },
+  { title: 'Compass directions', words: ['North', 'South', 'East', 'West'], difficulty: 'easy' },
+  { title: 'School subjects', words: ['Math', 'Science', 'Art', 'Music'], difficulty: 'easy' },
+  { title: 'How food tastes', words: ['Sweet', 'Sour', 'Salty', 'Bitter'], difficulty: 'easy' },
+  { title: 'Parts of a room', words: ['Floor', 'Ceiling', 'Wall', 'Door'], difficulty: 'easy' },
+
+  { title: 'Ways to cook', words: ['Bake', 'Boil', 'Fry', 'Roast'], difficulty: 'medium' },
+  { title: 'Keyboard keys', words: ['Enter', 'Shift', 'Backspace', 'Spacebar'], difficulty: 'medium' },
+  { title: 'Ways to fasten clothes', words: ['Zip', 'Button', 'Buckle', 'Tie'], difficulty: 'medium' },
+  { title: 'Street features', words: ['Sidewalk', 'Curb', 'Crosswalk', 'Speed Bump'], difficulty: 'medium' },
 ]
 
 // Keep the original bank as the migration baseline so existing teacher edits are

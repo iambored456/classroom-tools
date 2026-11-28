@@ -3,6 +3,7 @@
   import ClassBoard from './ClassBoard.svelte'
   import ClassEditor from './ClassEditor.svelte'
   import Icon from './Icon.svelte'
+  import ThemeToggle from './ThemeToggle.svelte'
   import { loadClasses, loadTheme, saveClasses, saveTheme, type Classroom, type Theme } from './classes'
 
   let classrooms = $state(loadClasses())
@@ -11,7 +12,6 @@
   let storageFailed = $state(false)
   let theme = $state(loadTheme())
   let editor: ClassEditor
-  const absences = new Map<string, string[]>()
 
   onMount(() => {
     const syncRoute = () => { classId = location.hash.slice(1) }
@@ -51,8 +51,6 @@
         {classroom}
         {theme}
         {storageNotice}
-        initialAbsences={absences.get(classroom.id) ?? []}
-        onAttendance={ids => absences.set(classroom.id, ids)}
         onChange={saveClass}
         onThemeChange={changeTheme}
       />
@@ -60,6 +58,7 @@
   {:else}
     <header class="site-header">
       <a href="../" class="nav-link"><Icon name="home" size={18} /> Classroom Tools</a>
+      <ThemeToggle {theme} onChange={changeTheme} />
     </header>
     <main>
       {@render storageNotice()}

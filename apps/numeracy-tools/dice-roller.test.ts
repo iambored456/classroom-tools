@@ -107,3 +107,67 @@ test('throws make contact with the felt, walls, and other dice before every piec
     }
   }
 })
+
+test('dice keep their landing face while sliding into readable positions', () => {
+  const sample = createThrow(arrange(850,350,6),1)
+  const touchdown = new Map<number, { x: number; y: number; yaw: number }>()
+  let slidAfterTouchdown = false
+  for (let time = 0; time <= throwDuration; time += 10) {
+    for (const {index,x,y,lift,spin,yaw} of sample(time).poses) {
+      const landed = lift === 0 && spin.every(angle => angle === 0)
+      const contact = touchdown.get(index)
+      if (contact) {
+        assert.ok(landed, 'a die must stay flat after its final touchdown')
+        assert.equal(yaw, contact.yaw)
+        slidAfterTouchdown ||= Math.hypot(x-contact.x,y-contact.y) > 5
+      } else if (landed && time <= throwDuration-400) {
+        touchdown.set(index,{x,y,yaw})
+      }
+    }
+  }
+  assert.equal(touchdown.size,6,'all dice must land before they spread out')
+  assert.ok(slidAfterTouchdown)
+})
+
+test('throws enter from all four edges and finish their rotation through diminishing bounces', () => {
+  const layout = arrange(850,350,6)
+  const edges = new Set<string>()
+  const speeds = new Set<number>()
+  for (let seed = 1; seed <= 24; seed++) {
+    const sample = createThrow(layout, seed)
+    const previous = new Map<number, { spin: number[]; lift: number; x: number; y: number }>()
+    const landings = new Set<number>()
+    let touches = 0
+    for (let t = 0; t < 1550; t += 5) {
+      for (const pose of sample(t).poses) {
+        const last = previous.get(pose.index)
+        if (!last && pose.index === 0) {
+          if (pose.x < 0) edges.add('left')
+          if (pose.x > layout.width) edges.add('right')
+          if (pose.y < 0) edges.add('top')
+          if (pose.y > layout.height) edges.add('bottom')
+        }
+        if (last && pose.index === 0 && t < 90) {
+          const distance = Math.hypot(pose.x-last.x,pose.y-last.y)
+          if (distance > 0) speeds.add(Math.round(distance))
+        }
+        if (last && last.lift > 0 && pose.lift === 0) {
+          touches++
+          if (pose.spin.every(angle => angle === 0)) {
+            landings.add(pose.index)
+            assert.ok(Math.hypot(...last.spin) < .14, 'no last-frame flip onto the result')
+          }
+        }
+        previous.set(pose.index, { ...pose, spin: [...pose.spin] })
+      }
+    }
+    assert.equal(landings.size,layout.count)
+    assert.ok(touches >= 2*layout.count)
+    const slots = sample(throwDuration).poses
+    assert.equal(new Set(slots.map(p => p.y)).size,layout.rows)
+    assert.equal(new Set(slots.map(p => p.x)).size,layout.columns)
+  }
+  assert.equal(edges.size,4)
+  assert.ok(speeds.size > 3)
+})
+
