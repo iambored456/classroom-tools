@@ -11,6 +11,9 @@ const { chromium } = require('playwright')
 const data = await readFile(join(root, 'src/ufli-texts.ts'), 'utf8')
 const lessons = JSON.parse(data.slice(data.indexOf(' = ') + 3).replace(/ as const\s*$/, ''))
 assert.equal(lessons.length, 131)
+const supplementalData = await readFile(join(root, 'src/ufli-supplemental-texts.ts'), 'utf8')
+const supplemental = JSON.parse(supplementalData.slice(supplementalData.indexOf(' = ') + 3).replace(/ as const\s*$/, ''))
+const ordered = [...lessons, ...supplemental].sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }))
 const server = createServer(async (req, res) => {
  try {
   const path = new URL(req.url, 'http://localhost').pathname
@@ -35,15 +38,15 @@ try {
   await page.locator('#ufli-open').click()
  }
  await open()
- assert.equal(await page.locator('#ufli-grid button').count(), 131)
- assert.deepEqual(await page.locator('#ufli-grid button').allTextContents(),lessons.map(x=>x.id))
+ assert.equal(await page.locator('#ufli-grid button.supplemental-passage').count(), supplemental.length)
+ assert.deepEqual(await page.locator('#ufli-grid button').allTextContents(),ordered.map(x=>x.id))
  await page.keyboard.press('Escape')
  assert.equal(await page.locator('#ufli-dialog').evaluate(el=>el.open),false)
  assert.equal(await page.evaluate(()=>document.activeElement.id),'ufli-open')
  // Check every mapping, full reader text, saved text, and first-word position.
  for (const lesson of lessons) {
   await page.locator('#ufli-open').click()
-  await page.locator('#ufli-grid button').filter({hasText:new RegExp(`^${lesson.id}$`)}).click()
+  await page.locator('#ufli-grid button:not(.supplemental-passage)').filter({hasText:new RegExp(`^${lesson.id}$`)}).click()
   await page.waitForFunction(()=>document.querySelector('#text-container').getAttribute('aria-busy')==='false')
   assert.equal(await page.locator('#text-input').inputValue(),lesson.text)
   assert.equal(await page.evaluate(()=>localStorage.getItem('readAlong:lastText')),lesson.text)

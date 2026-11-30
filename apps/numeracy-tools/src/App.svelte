@@ -1,7 +1,7 @@
 <script lang="ts">
   import '../../../packages/open-middle-core/src/palette.css'
   import { exitDoorPath } from '../../../packages/navigation-icons/index'
-  import { onMount } from 'svelte'
+  import { onMount, type Snippet } from 'svelte'
   import { qrShare } from '@classroom-tools/qr-share'
   import TransformationsVisualization from './TransformationsVisualization.svelte'
   import SubstitutionVisualization from './SubstitutionVisualization.svelte'
@@ -10,6 +10,7 @@
 
   import Studio, { studioModes } from './fraction-studio/Studio.svelte'
   import StudioIcon from './fraction-studio/Icon.svelte'
+  import FractionTiles from './fraction-tiles/FractionTiles.svelte'
   import DiceRoller from './dice-roller/DiceRoller.svelte'
   import DieIcon from './dice-roller/DieIcon.svelte'
   import ExploreNumberLine from './number-line/ExploreNumberLine.svelte'
@@ -35,6 +36,8 @@
   const openMiddleSelected = $derived(numberLineOpen && numberLineMode >= 2)
   const studioRoute = 'fraction-studio'
   let studioOpen = $state(window.location.hash === '#' + studioRoute)
+  const fractionTilesRoute = 'fraction-tiles'
+  let fractionTilesOpen = $state(window.location.hash === '#' + fractionTilesRoute)
   const diagnosticRoute = 'cycle-4-diagnostic'
   const diagnosticTitle = 'Cycle 4 Math Diagnostic'
   let substitutionOpen = $state(window.location.hash === '#substitution-visualization')
@@ -42,8 +45,8 @@
   let zerosOpen = $state(window.location.hash === '#zeros-cannonball')
   let diagnosticOpen = $state(window.location.hash === `#${diagnosticRoute}`)
   let diagnosticComponent: Promise<typeof import('./diagnostic/Diagnostic.svelte')> | undefined = $state()
-  const toolOpen = $derived(diceOpen || numberLineOpen || studioOpen || substitutionOpen || transformationsOpen || zerosOpen || diagnosticOpen)
-  const toolTitle = $derived(diceOpen ? 'Dice Roller' : numberLineOpen ? 'Number Line' : studioOpen ? 'Fraction Studio' : transformationsOpen ? 'Transformations Visualization' : substitutionOpen ? 'Substitution Visualization' : zerosOpen ? 'Zeros Cannonball' : diagnosticOpen ? diagnosticTitle : '')
+  const toolOpen = $derived(diceOpen || numberLineOpen || studioOpen || fractionTilesOpen || substitutionOpen || transformationsOpen || zerosOpen || diagnosticOpen)
+  const toolTitle = $derived(diceOpen ? 'Dice Roller' : numberLineOpen ? 'Number Line' : studioOpen ? 'Fraction Studio' : fractionTilesOpen ? 'Fraction Tiles' : transformationsOpen ? 'Transformations Visualization' : substitutionOpen ? 'Substitution Visualization' : zerosOpen ? 'Zeros Cannonball' : diagnosticOpen ? diagnosticTitle : '')
   const modes = $derived(studioOpen ? studioModes : numberLineModes)
   const modeIndex = $derived(studioOpen ? studioMode : numberLineMode)
   const activeMode = $derived(modes[modeIndex])
@@ -59,6 +62,7 @@
     numberLineOpen = routeMode >= 0
     if (routeMode !== 0 || numberLineMode !== 1) numberLineMode = Math.max(0, routeMode)
     studioOpen = window.location.hash === '#' + studioRoute
+    fractionTilesOpen = window.location.hash === '#' + fractionTilesRoute
     studioMenuOpen = false
     if (!studioOpen) studioMode = 0
     transformationsOpen = window.location.hash === '#transformations-visualization'
@@ -83,6 +87,7 @@
     { id: diceRoute, name: 'Dice Roller', topic: 'Probability', image: '', color: '#cce3d5' },
     { id: numberLineRoute, name: 'Number Line', topic: 'Math', image: '', color: '#dcf0e6' },
     { id: studioRoute, name: 'Fraction Studio', topic: 'Workplace numeracy', image: '', color: '#d8e9d9' },
+    { id: fractionTilesRoute, name: 'Fraction Tiles', topic: 'Fractions', image: '', color: '#d5ece7' },
     { id: 'transformations-visualization', name: 'Transformations Visualization', topic: 'Functions', image: '', color: '#dceaf1' },
     { id: 'substitution-visualization', name: 'Substitution Visualization', topic: 'Algebra', image: '', color: '#e5dcf2' },
     { id: 'zeros-cannonball', name: 'Zeros Cannonball', topic: 'Quadratics', image: '', color: '#f0e3cb' },
@@ -163,7 +168,8 @@
   }} />
 
 <div class="app" class:landing={!toolOpen} class:dark-mode={darkMode} class:open-middle-theme={openMiddleSelected}>
-    <header class="sets-header" class:studio-header={studioOpen || numberLineOpen} class:transformations-header={transformationsOpen} class:zeros-header={zerosOpen}>
+  {#snippet appHeader(controls?: Snippet)}
+    <header class="sets-header" class:studio-header={studioOpen || numberLineOpen} class:tiles-header={fractionTilesOpen} class:transformations-header={transformationsOpen} class:zeros-header={zerosOpen}>
       <a class="icon-button" href={toolOpen ? "#" : hubUrl} aria-label={toolOpen ? "Return to Numeracy Tools" : "Return to Classroom Tools"} title={toolOpen ? "Return to Numeracy Tools" : "Classroom Tools home"}>
         <svg viewBox={toolOpen ? "0 0 24 24" : "1.5 1.5 21 21"} aria-hidden="true"><path d={toolOpen ? exitDoorPath : "m3.5 11 8.5-7 8.5 7M6 9.5V20h12V9.5M9.5 20v-6h5v6"} /></svg>
       </a>
@@ -200,6 +206,7 @@
           y = {zerosLesson.standard}<span aria-hidden="true">✎</span>
         </button>
       {/if}
+      {@render controls?.()}
       <div class="header-actions">
       {#if studioOpen || transformationsOpen || substitutionOpen || zerosOpen}
         <button class="icon-button" onclick={() => studioOpen ? studioSettings?.showModal() : (transformationsOpen ? transformations : zerosOpen ? zeros : substitution)?.openSettings()} aria-label={studioOpen ? 'Fraction Studio settings' : transformationsOpen ? 'Transformation settings' : 'Equation settings'} aria-haspopup="dialog" aria-expanded={studioOpen ? undefined : settingsOpen} title="Settings">
@@ -209,7 +216,7 @@
       <button class="icon-button" type="button" title="Show QR code" use:qrShare={{
         app: 'numeracy-tools',
         title: toolTitle || 'Numeracy Tools',
-        hash: diceOpen ? diceRoute : numberLineOpen ? numberLineModes[numberLineMode].route : studioOpen ? studioRoute : transformationsOpen ? 'transformations-visualization' : substitutionOpen ? 'substitution-visualization' : zerosOpen ? 'zeros-cannonball' : diagnosticOpen ? diagnosticRoute : '',
+        hash: diceOpen ? diceRoute : numberLineOpen ? numberLineModes[numberLineMode].route : studioOpen ? studioRoute : fractionTilesOpen ? fractionTilesRoute : transformationsOpen ? 'transformations-visualization' : substitutionOpen ? 'substitution-visualization' : zerosOpen ? 'zeros-cannonball' : diagnosticOpen ? diagnosticRoute : '',
       }}></button>
       {#if !studioOpen}
       <button class="icon-button" onclick={toggleTheme} aria-label={darkMode ? 'Use light mode' : 'Use dark mode'} title={darkMode ? 'Use light mode' : 'Use dark mode'}>
@@ -218,6 +225,9 @@
       {/if}
       </div>
     </header>
+  {/snippet}
+  {#if !fractionTilesOpen}{@render appHeader()}{/if}
+
   {#if studioOpen}
     <dialog class="studio-settings" bind:this={studioSettings} aria-labelledby="studio-settings-title">
       <form method="dialog">
@@ -228,6 +238,8 @@
       </form>
     </dialog>
     <Studio mode={studioMode} {simplifyFractions} />
+  {:else if fractionTilesOpen}
+    <FractionTiles header={appHeader} />
   {:else if diceOpen}
     <DiceRoller />
   {:else if numberLineOpen}
@@ -269,6 +281,11 @@
             {:else if tool.id === studioRoute}
               <div class="text-preview studio-preview" aria-hidden="true">
                 <i></i><span>¾ = 75%</span>
+              </div>
+            {:else if tool.id === fractionTilesRoute}
+              <div class="text-preview fraction-tiles-preview" aria-hidden="true">
+                <div><span>½</span></div>
+                <div><span>¼</span><span>¼</span></div>
               </div>
             {:else if tool.id === 'transformations-visualization'}
               <svg class="card-art" viewBox="0 0 600 400" aria-hidden="true">
@@ -370,9 +387,17 @@
   .line-preview span::before { content:''; width:2px; height:.28em; background:#153f31; position:absolute; left:50%; top:0; }
   .studio-preview { display: flex; align-items: center; justify-content: center; gap: .45em; background: #f9faf0; color: #153f31; font-size: clamp(1rem, min(13cqw, 21cqh), 3rem); }
   .studio-preview i { width: 1.75em; height: 1.75em; border-radius: 50%; background: conic-gradient(#39a58b 75%, #e3dcc7 0); }
-  .studio-header { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:.5rem; }
-  .studio-header > a { justify-self:start; }
-  .studio-header .header-actions { justify-self:end; }
+  .fraction-tiles-preview { align-content:center; gap:.2em; background:#f4fbf8; color:white; font-size:clamp(.85rem, min(9cqw, 15cqh), 2.35rem); }
+  .fraction-tiles-preview div { display:flex; width:80%; height:1.35em; border-radius:.18em; background:#e0ebe7; }
+  .fraction-tiles-preview span { display:grid; place-items:center; width:25%; border-radius:.18em; background:#d6a624; -webkit-text-stroke:1.4px black; paint-order:stroke fill; }
+  .fraction-tiles-preview div:first-child span { width:50%; background:#dc5a52; }
+  .fraction-tiles-preview span + span { box-shadow:inset 1px 0 #0005; }
+  .studio-header, .tiles-header { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:.5rem; }
+  :is(.studio-header, .tiles-header) > a { justify-self:start; }
+  :is(.studio-header, .tiles-header) .header-actions { justify-self:end; }
+  @media (max-width:30rem) {
+    .tiles-header { grid-template-columns:1fr 1fr; }
+  }
   .studio-mode { position:relative; justify-self:center; max-width:100%; }
   .studio-mode summary {
     display:flex; align-items:center; justify-content:center; gap:.35rem; min-height:3rem; padding:0 .55rem;

@@ -47,6 +47,13 @@ button, select, input[type='range'], input[type='color'], input[type='checkbox']
 #text-container p { margin: 0 0 1em; }
 #text-container p:not(.empty-line) { text-indent: 1.5em; }
 #text-container .empty-line { min-height: 1em; margin: 0; }
+#text-container .comprehension-questions {
+  margin-top: 1.5em;
+  padding-top: .75em;
+  border-top: 1px solid color-mix(in srgb, var(--text-color) 35%, transparent);
+}
+.comprehension-questions ol { margin: 0; padding-inline-start: 1.5em; }
+#text-container .comprehension-questions p { margin-bottom: .5em; text-indent: 0; }
 #text-container.large-document > p { content-visibility: auto; }
 /* Isolate inline layout so highlighting does not reflow a novel-sized paragraph. */
 #text-container.large-document .word { display: inline-block; max-width: 100%; line-height: normal; }
@@ -87,7 +94,8 @@ button, select, input[type='range'], input[type='color'], input[type='checkbox']
   padding: 22px 22px 42px;
   transform: translateX(105%);
   border-left: 1px solid #39393f;
-  background: #18181b;
+  background: rgb(24 24 27 / 89%);
+  backdrop-filter: blur(8px);
   color: #f4f4f5;
   box-shadow: -18px 0 58px rgba(0,0,0,.48);
   transition: transform .25s ease;
@@ -229,7 +237,7 @@ button, select, input[type='range'], input[type='color'], input[type='checkbox']
 
 :where(html[data-reduced-motion="true"]), :where(html[data-reduced-motion="true"]) *, :where(html[data-reduced-motion="true"]) *::before, :where(html[data-reduced-motion="true"]) *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 .ufli-section:last-child { padding-bottom: 0; }
-#ufli-open, #ufli-supplemental-open {
+#ufli-open { margin-top: .75rem;
   width: 100%;
   min-height: 46px;
   padding: .75rem 1rem;
@@ -239,9 +247,9 @@ button, select, input[type='range'], input[type='color'], input[type='checkbox']
   color: #fafafa;
   font-weight: 700;
 }
-#ufli-open:hover, #ufli-supplemental-open:hover, #ufli-grid button:hover { background: #3f3f46; }
+#ufli-open:hover, #ufli-grid button:hover { background: #3f3f46; }
 #ufli-dialog {
-  width: min(640px, calc(100vw - 24px));
+  width: min(900px, calc(100vw - 24px));
   max-height: calc(100dvh - 32px);
   padding: 22px;
   overflow-y: auto;
@@ -268,7 +276,58 @@ button, select, input[type='range'], input[type='color'], input[type='checkbox']
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
-#ufli-grid.supplemental-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
-#ufli-grid.supplemental-grid button { padding: .75rem; text-align: left; line-height: 1.4; }
-#ufli-open:focus-visible, #ufli-supplemental-open:focus-visible, #ufli-grid button:focus-visible, #ufli-close:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+#ufli-grid button.has-pictures { position: relative; }
+#ufli-grid button.has-pictures::after {
+  content: "\1F4F8" / "";
+  position: absolute;
+  inset: 2px 3px auto auto;
+  font-size: .625rem;
+  line-height: 1;
+  pointer-events: none;
+}
+#ufli-grid button.supplemental-passage { background: #fff; border-color: #fff; color: #18181b; }
+#ufli-grid button.supplemental-passage:hover { background: #e4e4e7; }
+#ufli-grid button[aria-current='true'], #ufli-grid button[aria-current='true']:hover { background: #2563eb; border-color: #60a5fa; color: #fff; }
+#ufli-open:focus-visible, #ufli-grid button:focus-visible, #ufli-close:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
 
+
+body:has(#story-picture:not([hidden])) {
+  --picture-width: 29vw;
+  --reader-scrollbar: 14px;
+  --right-minimap: 0px;
+}
+body:has(#story-picture:not([hidden])):has(#minimap.right:not([hidden])) {
+  --right-minimap: calc(var(--minimap-width) + 12px);
+}
+#story-picture:not([hidden]) {
+  position: fixed;
+  top: 0;
+  right: calc(var(--reader-scrollbar) + var(--right-minimap));
+  width: var(--picture-width);
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  object-fit: cover;
+  pointer-events: none;
+}
+#text-container:has(+ #story-picture:not([hidden])) {
+  right: 0;
+  padding-right: calc(clamp(2rem, 4.5vw, 5.5rem) + var(--picture-width) + var(--right-minimap));
+  overflow-y: scroll;
+  scrollbar-width: auto;
+  scrollbar-gutter: stable;
+}
+#text-container:has(+ #story-picture:not([hidden]))::-webkit-scrollbar {
+  width: var(--reader-scrollbar);
+  background: var(--background-color);
+}
+#text-container:has(+ #story-picture:not([hidden]))::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text-color) 52%, var(--background-color));
+  border-radius: 1rem;
+}
+#story-picture:not([hidden]) ~ #minimap.right { right: calc(var(--reader-scrollbar) + 7px); }
+
+@media (max-aspect-ratio: 1/1) {
+  #story-picture:not([hidden]) { right: 0; width: 100%; height: 25dvh; object-position: center 38%; }
+  #text-container:has(+ #story-picture:not([hidden])) { top: 25dvh; padding-right: calc(1.1rem + var(--right-minimap)); }
+}

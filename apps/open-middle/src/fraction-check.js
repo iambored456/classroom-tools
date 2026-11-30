@@ -1,8 +1,22 @@
+import {shouldReduceMotion} from '../../../packages/motion-preference/index'
+
 const fractionName = fraction => fraction.join('/')
 const fractionValue = ([numerator, denominator]) => numerator / denominator
 
 export function fractionMarkup([numerator, denominator]) {
  return `<span class="fl-small-fraction" aria-hidden="true"><span>${numerator}</span><span>${denominator}</span></span>`
+}
+
+function flyToMarker(marker, {x, y}) {
+ const bounds = marker.getBoundingClientRect()
+ const zoom = bounds.width / marker.offsetWidth
+ // The pointer is in viewport pixels, and the marker is inside the zoomed workspace.
+ const dx = (x - bounds.left - bounds.width / 2) / zoom
+ const dy = (y - bounds.top - bounds.height / 2) / zoom
+ marker.animate([
+  {translate: `${dx}px ${dy}px`, opacity: .72, zIndex: 1, pointerEvents: 'none'},
+  {translate: '0px 0px', opacity: 1, zIndex: 1, pointerEvents: 'none'},
+ ], {duration: 750, easing: 'cubic-bezier(.22, .72, .26, 1)'})
 }
 
 export function mountFractionCheck(container, benchmark, plots, save) {
@@ -25,15 +39,28 @@ export function mountFractionCheck(container, benchmark, plots, save) {
   const markerWidth = parseFloat(getComputedStyle(line).getPropertyValue('--nm-plot-marker-width'))
   const positions = plots.map(fraction => ({fraction, left: left(fractionValue(fraction))})).sort((a, b) => a.left - b.left)
   const focusedMarker = markers.querySelector(':focus')?.dataset.nplotRemove
+  const existing = new Map(Array.from(markers.children, point => [point.dataset.fraction, point]))
   const lanes = []
-  markers.innerHTML = positions.map(({fraction, left}) => {
+  positions.forEach(({fraction, left}, index) => {
    const x = left * width / 100
    const availableLane = lanes.findIndex(end => x - end >= markerWidth + 8)
    const lane = availableLane < 0 ? lanes.length : availableLane
    lanes[lane] = x
    const name = fractionName(fraction)
-   return `<div class="fl-point" style="left:${left}%;--nm-plot-lane:${lane}"><span class="fl-stem" aria-hidden="true"></span><span class="fl-dot" aria-hidden="true"></span><button type="button" class="fl-marker" data-nplot-remove="${name}" aria-label="Remove ${name} from the number line">${fractionMarkup(fraction)}</button></div>`
-  }).join('')
+   let point = existing.get(name)
+   if (!point) {
+    point = line.ownerDocument.createElement('div')
+    point.className = 'fl-point'
+    point.dataset.fraction = name
+    point.innerHTML = `<span class="fl-stem" aria-hidden="true"></span><span class="fl-dot" aria-hidden="true"></span><button type="button" class="fl-marker" data-nplot-remove="${name}" aria-label="Remove ${name} from the number line">${fractionMarkup(fraction)}</button>`
+   }
+   point.style.left = `${left}%`
+   point.style.setProperty('--nm-plot-lane', lane)
+   const currentPoint = markers.children[index]
+   if (point !== currentPoint) markers.insertBefore(point, currentPoint ?? null)
+   existing.delete(name)
+  })
+  for (const point of existing.values()) point.remove()
   line.style.setProperty('--fl-axis-y', `${Math.max(82, 18 + lanes.length * 48)}px`)
   ticks.innerHTML = Array.from({length: max + 1}, (_, n) => `<i class="fl-tick fl-whole" style="left:${left(n)}%" aria-hidden="true"></i><span class="fl-tick-label" style="left:${left(n)}%">${n}</span>`).join('')
   if (benchmark) {
@@ -69,7 +96,7 @@ export function mountFractionCheck(container, benchmark, plots, save) {
  render()
 
  return {
-  plot(fraction) {
+  plot(fraction, origin) {
    const name = fractionName(fraction)
    if (plots.some(plotted => fractionName(plotted) === name)) {
     status.textContent = `${name} is already on the number line.`
@@ -78,6 +105,7 @@ export function mountFractionCheck(container, benchmark, plots, save) {
    plots.push(fraction)
    save()
    render()
+   if (!shouldReduceMotion()) flyToMarker(markers.querySelector(`[data-nplot-remove="${name}"]`), origin)
    status.textContent = `Plotted ${name} on the number line.`
   },
   clear,

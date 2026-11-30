@@ -1,10 +1,13 @@
 import { shouldReduceMotion } from '../../../packages/motion-preference/index'
 import './style.css'
+import { scenesByText } from './picture-scenes'
 import { ufliTexts } from './ufli-texts'
 import { ufliSupplementalTexts } from './ufli-supplemental-texts'
+import { questionsByPassage } from './ufli-comprehension-questions'
 
 const STORAGE = {
   lastText: 'readAlong:lastText',
+  pictureMode: 'readAlong:pictureMode',
   textColor: 'readAlong:textColor',
   backgroundColor: 'readAlong:backgroundColor',
   highlightBgColor: 'readAlong:highlightBgColor',
@@ -17,6 +20,7 @@ const STORAGE = {
   minimapSide: 'readAlong:minimapSide',
   minimapDefaultsVersion: 'readAlong:minimapDefaults:v2',
   showLeadingWord: 'readAlong:showLeadingWord',
+  showComprehensionQuestions: 'readAlong:showComprehensionQuestions',
 } as const
 
 const DEFAULT_TEXT = `This is an example text.
@@ -59,8 +63,24 @@ const sidebarClose = byId<HTMLButtonElement>('sidebar-close')
 const fullscreenToggle = byId<HTMLButtonElement>('fullscreen-toggle')
 const fullscreenStatus = byId<HTMLParagraphElement>('fullscreen-status')
 const textInput = byId<HTMLTextAreaElement>('text-input')
+const pictureMode = byId<HTMLInputElement>('picture-mode')
+const storyPicture = byId<HTMLImageElement>('story-picture')
+let pictureScenes: ReturnType<typeof scenesByText.get>
+
+function updatePicture(): void {
+  const scene = pictureMode.checked && pictureScenes?.find(({ end }) => currentWordIndex < end)
+  if (!scene) {
+    storyPicture.hidden = true
+    return
+  }
+  if (storyPicture.getAttribute('src') !== scene.src) {
+    storyPicture.src = scene.src
+    storyPicture.alt = scene.alt
+  }
+  storyPicture.hidden = false
+}
+
 const ufliOpen = byId<HTMLButtonElement>('ufli-open')
-const supplementalOpen = byId<HTMLButtonElement>('ufli-supplemental-open')
 const ufliDialog = byId<HTMLDialogElement>('ufli-dialog')
 const ufliGrid = byId<HTMLDivElement>('ufli-grid')
 const textStatus = byId<HTMLParagraphElement>('text-status')
@@ -78,6 +98,7 @@ const minimapViewport = byId<HTMLDivElement>('minimap-viewport')
 const minimapVisibleInput = byId<HTMLInputElement>('minimap-visible')
 const minimapSideInput = byId<HTMLSelectElement>('minimap-side')
 const showLeadingWordInput = byId<HTMLInputElement>('show-leading-word')
+const showComprehensionQuestions = byId<HTMLInputElement>('show-comprehension-questions')
 const colourPopover = byId<HTMLDivElement>('colour-popover')
 const colourPopoverTitle = byId<HTMLElement>('colour-popover-title')
 const colourPopoverDone = byId<HTMLButtonElement>('colour-popover-done')
@@ -389,7 +410,13 @@ const scheduleTypography = () => {
 }
 
 function loadPreferences(): void {
-  textInput.value = localStorage.getItem(STORAGE.lastText) ?? DEFAULT_TEXT
+  pictureMode.checked = localStorage.getItem(STORAGE.pictureMode) === 'true'
+  const savedText = localStorage.getItem(STORAGE.lastText) ?? DEFAULT_TEXT
+  const compactText = savedText.replace(/\n{2,}/g, '\n')
+  const savedPassage = ufliPassages.find((passage) =>
+    passage.text.replace(/\n{2,}/g, '\n') === compactText)
+  textInput.value = savedPassage?.text ?? savedText
+  if (textInput.value !== savedText) saveText()
 
   colourPreferences.forEach(({ inputId, storageKey, fallback }) => {
     setColour(inputId, localStorage.getItem(storageKey) ?? fallback)
@@ -411,13 +438,14 @@ function loadPreferences(): void {
   showLeadingWordInput.checked = storedLeadingWord === null
     ? defaults.showLeadingWord
     : storedLeadingWord === 'true'
+  showComprehensionQuestions.checked = localStorage.getItem(STORAGE.showComprehensionQuestions) === 'true'
 
   applyTypography()
   applyMinimapSettings()
   applyLeadingWordSetting()
 }
 
-async function processText(text: string): Promise<void> {
+async function processText(text: string, preservePosition = false): Promise<void> {
   const version = ++textBuildVersion
   processingText = true
   textContainer.setAttribute('aria-busy', 'true')
@@ -430,7 +458,13 @@ async function processText(text: string): Promise<void> {
   let sliceStarted = performance.now()
 
   if (text) {
-    for (const paragraph of text.replace(/\r\n?/g, '\n').split('\n')) {
+    const lines = text.replace(/\r\n?/g, '\n').split('\n')
+    const passageLineCount = lines.length
+    const questions = showComprehensionQuestions.checked ? questionsByPassage.get(text) : undefined
+    const questionList = questions ? document.createElement('ol') : null
+    if (questions) lines.push(...questions)
+
+    for (const [lineIndex, paragraph] of lines.entries()) {
       const paragraphElement = document.createElement('p')
       const startWordIndex = nextWords.length
       if (!paragraph.trim()) {
@@ -455,7 +489,13 @@ async function processText(text: string): Promise<void> {
           }
         }
       }
-      fragment.append(paragraphElement)
+      if (questionList && lineIndex >= passageLineCount) {
+        const item = document.createElement('li')
+        item.append(paragraphElement)
+        questionList.append(item)
+      } else {
+        fragment.append(paragraphElement)
+      }
       nextParagraphs.push({ element: paragraphElement, startWordIndex, endWordIndex: nextWords.length - 1, characters: paragraph.trim().length })
       if (performance.now() - sliceStarted >= 8) {
         await new Promise<void>((resolve) => setTimeout(resolve, 0))
@@ -463,26 +503,43 @@ async function processText(text: string): Promise<void> {
         sliceStarted = performance.now()
       }
     }
+    if (questionList) {
+      const section = document.createElement('section')
+      section.className = 'comprehension-questions'
+      section.setAttribute('aria-label', 'Comprehension questions')
+      section.append(questionList)
+      fragment.append(section)
+    }
   }
 
   if (version !== textBuildVersion) return
   stopScrollAnimation()
+  const previousWordIndex = currentWordIndex
+  const previousScrollTop = preservePosition ? textContainer.scrollTop : 0
   words = nextWords
   wordTexts = nextTexts
   paragraphs = nextParagraphs
+  pictureScenes = scenesByText.get(text)
   textContainer.replaceChildren(fragment)
   textContainer.classList.toggle('large-document', words.length > LARGE_DOCUMENT_WORDS)
   paragraphEstimateKey = ''
   highlightedThrough = renderedActiveWord = renderedLeadingWord = -1
   renderedCharacterCount = -1
   currentWordIndex = Math.min(currentWordIndex, Math.max(0, words.length - 1))
-  currentCharacterCount = wordCharacters(currentWordIndex).length
+  const wordLength = wordCharacters(currentWordIndex).length
+  currentCharacterCount = preservePosition && currentWordIndex === previousWordIndex
+    ? Math.min(currentCharacterCount, wordLength)
+    : wordLength
   processingText = false
   textContainer.setAttribute('aria-busy', 'false')
   updateTextStatus()
   updateParagraphEstimates()
   updateHighlighting()
-  centerActiveWord()
+  if (preservePosition) {
+    textContainer.scrollTop = previousScrollTop
+  } else {
+    centerActiveWord()
+  }
   scheduleMinimapRender()
 }
 
@@ -511,6 +568,7 @@ function renderWordHighlight(span: HTMLSpanElement, index: number): void {
 }
 
 function updateHighlighting(): void {
+  if (pictureScenes || !storyPicture.hidden) updatePicture()
   const currentWordIsPartial = currentCharacterCount < wordCharacters(currentWordIndex).length
   const nextHighlightedThrough = currentWordIndex - (currentWordIsPartial ? 1 : 0)
   // Adjacent navigation touches only the changed words, not the whole document.
@@ -782,45 +840,53 @@ function scrollFromMinimap(event: PointerEvent): void {
 sidebarToggle.addEventListener('click', () => setSidebarOpen(!sidebar.classList.contains('open')))
 sidebarClose.addEventListener('click', () => setSidebarOpen(false))
 
-function populatePassages(passages: readonly { id: string; title: string; text: string }[], supplemental = false): void {
+const ufliPassages = [
+  ...ufliTexts.map((passage) => ({ ...passage, supplemental: false })),
+  ...ufliSupplementalTexts.map((passage) => ({ ...passage, supplemental: true })),
+].sort((first, second) => first.id.localeCompare(second.id, 'en', { numeric: true }))
+
+function openPassagePicker(): void {
   ufliGrid.replaceChildren()
-  ufliGrid.classList.toggle('supplemental-grid', supplemental)
-  byId('ufli-title').textContent = supplemental ? 'UFLI Supplemental Passages' : 'UFLI Decodable Texts'
-  byId('ufli-description').textContent = supplemental ? 'Choose a passage to load its text. Some lessons have more than one passage.' : 'Choose a lesson number to load its text.'
-  byId('ufli-close').setAttribute('aria-label', supplemental ? 'Close UFLI Supplemental Passages' : 'Close UFLI Decodable Texts')
-  for (const lesson of passages) {
-  const button = document.createElement('button')
-  button.type = 'button'
-  button.textContent = supplemental ? `Lesson ${lesson.id}: ${lesson.title}` : lesson.id
-  button.title = `Lesson ${lesson.id}: ${lesson.title}`
-  button.addEventListener('click', () => {
-    if (textProcessTimer !== null) clearTimeout(textProcessTimer)
-    if (textSaveTimer !== null) clearTimeout(textSaveTimer)
-    textProcessTimer = null
-    textSaveTimer = null
-    textInput.value = lesson.text
-    currentWordIndex = 0
-    currentCharacterCount = 0
-    saveText()
-    void processText(lesson.text)
-    ufliDialog.close()
-    setSidebarOpen(false)
-    textContainer.focus({ preventScroll: true })
-  })
-  ufliGrid.append(button)
+  const loadedText = textInput.value
+  const currentPassage = ufliPassages.find((passage) => passage.text === loadedText)
+  let currentButton: HTMLButtonElement | undefined
+  for (const lesson of ufliPassages) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = lesson.id
+    button.classList.toggle('supplemental-passage', lesson.supplemental)
+    button.title = (lesson.supplemental ? 'Supplemental lesson ' : 'Lesson ') + lesson.id + ': ' + lesson.title
+    button.setAttribute('aria-label', button.title)
+    if (scenesByText.has(lesson.text)) {
+      button.classList.add('has-pictures')
+      button.setAttribute('aria-description', 'Includes illustrations')
+    }
+    if (lesson === currentPassage) {
+      button.setAttribute('aria-current', 'true')
+      currentButton = button
+    }
+    button.addEventListener('click', () => {
+      if (textProcessTimer !== null) clearTimeout(textProcessTimer)
+      if (textSaveTimer !== null) clearTimeout(textSaveTimer)
+      textProcessTimer = null
+      textSaveTimer = null
+      textInput.value = lesson.text
+      currentWordIndex = 0
+      currentCharacterCount = 0
+      saveText()
+      void processText(lesson.text)
+      ufliDialog.close()
+      setSidebarOpen(false)
+      textContainer.focus({ preventScroll: true })
+    })
+    ufliGrid.append(button)
   }
+  if (colourPopover.matches(':popover-open')) colourPopover.hidePopover()
+  ufliDialog.showModal()
+  currentButton?.focus()
 }
-populatePassages(ufliTexts)
-ufliOpen.addEventListener('click', () => {
-  populatePassages(ufliTexts)
-  if (colourPopover.matches(':popover-open')) colourPopover.hidePopover()
-  ufliDialog.showModal()
-})
-supplementalOpen.addEventListener('click', () => {
-  populatePassages(ufliSupplementalTexts, true)
-  if (colourPopover.matches(':popover-open')) colourPopover.hidePopover()
-  ufliDialog.showModal()
-})
+
+ufliOpen.addEventListener('click', openPassagePicker)
 byId<HTMLButtonElement>('ufli-close').addEventListener('click', () => ufliDialog.close())
 ufliDialog.addEventListener('click', (event) => {
   if (event.target !== ufliDialog) return
@@ -980,9 +1046,18 @@ colourHex.addEventListener('change', () => {
   }
 })
 
+pictureMode.addEventListener('change', () => {
+  savePreference(STORAGE.pictureMode, String(pictureMode.checked))
+  updatePicture()
+  centerActiveWord()
+})
 minimapVisibleInput.addEventListener('change', applyMinimapSettings)
 minimapSideInput.addEventListener('change', applyMinimapSettings)
 showLeadingWordInput.addEventListener('change', applyLeadingWordSetting)
+showComprehensionQuestions.addEventListener('change', () => {
+  savePreference(STORAGE.showComprehensionQuestions, String(showComprehensionQuestions.checked))
+  if (questionsByPassage.has(textInput.value)) void processText(textInput.value, true)
+})
 textContainer.addEventListener('scroll', () => {
   updateMinimapViewport()
   if (words.length > LARGE_DOCUMENT_WORDS && !minimap.hidden) scheduleMinimapRender()

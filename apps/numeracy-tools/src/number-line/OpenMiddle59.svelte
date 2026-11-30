@@ -3,6 +3,7 @@
   import { DENOMINATORS, placeNumerator } from '../../../open-middle/src/fraction-line-model.js'
   import { shuffle } from '../fraction-studio/math'
   import NumberLine from './NumberLine.svelte'
+  import PracticeCelebration from './PracticeCelebration.svelte'
 
   const range = [0, 2] as const
   const maximum = range[1]
@@ -11,6 +12,7 @@
     .flatMap(denominator => Array.from({ length: maximum * denominator + 1 },
       (_, numerator) => ({ numerator, denominator }))))
   const practiceSlot = 0
+  const practiceGoal = 10
   const colour = { name: 'Jade', hex: '#39a58b' }
   const empty = () => DENOMINATORS.map(() => null)
   type Point = { x: number; y: number }
@@ -21,6 +23,9 @@
 
   let { practice }: { practice: boolean } = $props()
   let practiceIndex = $state(0)
+  let streak = $state(0)
+  let countedPracticeFraction = false
+  let celebrating = $state(false)
   let digits = $state<(number | null)[]>(empty())
   let placed = $state(DENOMINATORS.map(() => false))
   let selectedDigit = $state<number | null>(null)
@@ -104,10 +109,19 @@
     }
     placementResult = matches ? 'correct' : practice ? 'incorrect' : undefined
     if (!matches) {
+      if (practice) streak = 0
       message = 'Try placing ' + fractionName(index) + ' again.'
       return false
     }
     placed[index] = true
+    if (practice && !countedPracticeFraction) {
+      countedPracticeFraction = true
+      streak += 1
+      if (streak === practiceGoal) {
+        celebrating = true
+        void playCelebrationChime()
+      }
+    }
     message = ''
     return true
   }
@@ -175,7 +189,35 @@
     flight = undefined
     floating = undefined
   }
-  onDestroy(stopFlight)
+  let celebrationAudio: AudioContext | undefined
+
+  async function playCelebrationChime() {
+    try {
+      const audio = celebrationAudio ??= new AudioContext()
+      if (audio.state === 'suspended') await audio.resume()
+      if (audio.state !== 'running') return
+      const start = audio.currentTime
+      for (const [index, frequency] of [523.25, 659.25, 783.99].entries()) {
+        const time = start + index * .095
+        const note = audio.createOscillator()
+        const gain = audio.createGain()
+        note.frequency.value = frequency
+        gain.gain.setValueAtTime(.001, time)
+        gain.gain.exponentialRampToValueAtTime(.075, time + .016)
+        gain.gain.exponentialRampToValueAtTime(.001, time + .23)
+        note.connect(gain).connect(audio.destination)
+        note.start(time)
+        note.stop(time + .24)
+      }
+    } catch {
+      // Audio can be unavailable while the visual celebration is still usable.
+    }
+  }
+
+  onDestroy(() => {
+    stopFlight()
+    void celebrationAudio?.close().catch(() => {})
+  })
 
   function pointerDown(event: PointerEvent) {
     if (!event.isPrimary || event.button !== 0 || drag) return
@@ -272,8 +314,15 @@
 
   function nextFraction() {
     reset()
+    countedPracticeFraction = false
     practiceIndex = (practiceIndex + 1) % practiceFractions.length
     void focusPiece(practiceSlot, false)
+  }
+
+  function dismissCelebration(advance: boolean) {
+    celebrating = false
+    if (advance) nextFraction()
+    else workspace.querySelector<HTMLButtonElement>('.next-fraction')?.focus({ preventScroll: true })
   }
 </script>
 
@@ -293,7 +342,10 @@
     }
   }}>
   {#if practice}
-    <p class="prompt">Drag this fraction to where it belongs on the number line.</p>
+    <div class="practice-heading">
+      <p class="prompt">Drag this fraction to where it belongs on the number line.</p>
+      <p class="streak" aria-live="polite" aria-atomic="true">Streak <strong>{streak}</strong></p>
+    </div>
     <div class="practice-source">
       <button class="quiet token practice-piece" type="button" data-fraction={practiceSlot} disabled={placed[practiceSlot]}
         class:in-flight={!placed[practiceSlot] && floating?.kind === 'fraction'}
@@ -410,6 +462,10 @@
   {/if}
 </section>
 
+{#if celebrating}
+  <PracticeCelebration streak={practiceGoal} onDismiss={dismissCelebration} />
+{/if}
+
 <style>
   .activity.panel {
     --digit-size:clamp(2.4rem,13vw,5.5rem);
@@ -421,6 +477,9 @@
     display:grid; gap:clamp(.65rem,1.4vw,1.25rem); padding-inline:clamp(.5rem,2vw,1.25rem);
   }
   .activity .prompt { max-width:60ch; margin-inline:auto; text-align:center; font-size:clamp(1.12rem,2.3vw,1.9rem); line-height:1.4; }
+  .practice-heading { display:grid; justify-items:center; gap:.45rem; }
+  .streak { display:flex; align-items:center; gap:.45rem; padding:.25rem .75rem; border:1px solid var(--border); border-radius:2rem; color:var(--sub); font-size:.9rem; }
+  .streak strong { color:var(--text); font-variant-numeric:tabular-nums; }
   .practice-source { display:grid; place-items:center; }
   .activity .token.practice-piece {
     --token-size:clamp(4.75rem,12vw,7rem);

@@ -45,7 +45,7 @@ export const numericQuestions = [
  make(109,'Equivalent Fractions',7,[[f(s(0),s(1)),'=',f(s(2),s(3)),'=',f(s(4),n(5))]],{category:'Fractions',instruction:'Use each digit at most once. Make three equivalent fractions.',rule:'equivalent-fractions',leading:[5]}),
  make('109-comparing-fractions', 'Comparing Fractions 1', 4, [[f(s(0),s(1)),'<',f('1','2')],[f(s(2),s(3)),'>',f('1','2')]], {
   ...fractionComparison, displayId: 109, benchmark: [1, 2], rule: 'fractions-around-half',
-  instruction: 'Use digits 1 to 9 at most once. Build one fraction below 1/2 and another above 1/2. The printed digits stay fixed.',
+  instruction: 'Use digits 1 to 9 at most once. Build one fraction below 1/2 and another above 1/2.',
   sourceUrl: 'https://www.openmiddle.com/comparing-fractions/',
  }),
  make(110, 'Comparing Fractions 2', 8, [[f(s(0),s(1)),'=',f(s(2),s(3))],[f(s(4),s(5)),'>',f(s(6),s(7))]], {

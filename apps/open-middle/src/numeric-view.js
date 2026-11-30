@@ -95,7 +95,10 @@ export function mountNumeric(container,q,{secondaryContainer,dragAssistEnabled=(
   const bank=e.target.closest('[data-nbank]'),target=e.target.closest('[data-nslot]'),action=e.target.closest('[data-naction]'),plot=e.target.closest('[data-nplot]')
   if (plot && !plot.disabled) {
    const fraction = readFraction(plot)
-   if (fraction) fractionCheck.plot(fraction)
+   if (fraction) {
+    const {left, top, width, height} = plot.getBoundingClientRect()
+    fractionCheck.plot(fraction, {x: left + width / 2, y: top + height / 2})
+   }
    return
   }
   if(bank&&!bank.disabled){const d=Number(bank.dataset.nbank);selected=selected===d?null:d;render(`[data-nbank="${d}"]`)}
@@ -123,9 +126,10 @@ export function mountNumeric(container,q,{secondaryContainer,dragAssistEnabled=(
    const digit=source===null?Number(element.dataset.nbank):slots[source]
    return digit===null?null:{digit,source}
   },
-  readTarget(element, source) {
+  readTarget(element, source, {clientX, clientY}) {
    const isLine = element.hasAttribute('data-nplot-line')
    if (Boolean(source.fraction) !== isLine) return null
+   if (isLine) return {element, origin: {x: clientX, y: clientY}}
    return {element,index:element.hasAttribute('data-nslot')?Number(element.dataset.nslot):null}
   },
   renderGhost(source, ghost) {
@@ -135,7 +139,7 @@ export function mountNumeric(container,q,{secondaryContainer,dragAssistEnabled=(
   },
   commit(d,target){
    if (d.fraction) {
-    fractionCheck.plot(d.fraction)
+    fractionCheck.plot(d.fraction, target.origin)
     return
    }
    if(target.index!==null){

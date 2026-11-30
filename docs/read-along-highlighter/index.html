@@ -4,11 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ReadAlong Highlighter</title>
-    <script type="module" crossorigin src="/classroom-tools/read-along-highlighter/assets/index-DU1d7-zi.js"></script>
-    <link rel="stylesheet" crossorigin href="/classroom-tools/read-along-highlighter/assets/index-DN42OR3G.css">
+    <script type="module" crossorigin src="/classroom-tools/read-along-highlighter/assets/index-BIDlkoYq.js"></script>
+    <link rel="stylesheet" crossorigin href="/classroom-tools/read-along-highlighter/assets/index-B8xGzmTY.css">
   </head>
   <body>
     <main id="text-container" aria-label="Read-along text" tabindex="-1"></main>
+
+    <img id="story-picture" alt="" hidden />
 
     <aside id="minimap" class="right" aria-label="Document minimap" hidden>
       <div id="minimap-content" aria-hidden="true"></div>
@@ -20,7 +22,7 @@
         <h2 id="ufli-title">UFLI Decodable Texts</h2>
         <button id="ufli-close" class="icon-button" type="button" aria-label="Close UFLI Decodable Texts">&times;</button>
       </header>
-      <p id="ufli-description">Choose a lesson number to load its text.</p>
+      <p id="ufli-description">Choose a lesson. Dark buttons are original passages and white buttons are supplemental passages.</p>
       <div id="ufli-grid"></div>
     </dialog>
 
@@ -52,6 +54,19 @@
         <label class="field-label" for="text-input">Text</label>
         <textarea id="text-input" placeholder="Paste your text here..." spellcheck="true"></textarea>
         <p id="text-status" class="text-status" role="status" hidden></p>
+        <button id="ufli-open" type="button" aria-haspopup="dialog" aria-controls="ufli-dialog">UFLI Decodable Texts</button>
+        <label class="switch-row switch-row-separated">
+          <span><strong>Show minimap</strong><small>Click or drag it to move through the text.</small></span>
+          <input id="minimap-visible" type="checkbox" checked />
+          <span class="switch" aria-hidden="true"><span></span></span>
+        </label>
+        <label class="select-row" for="minimap-side">
+          <span>Position</span>
+          <select id="minimap-side">
+            <option value="left" selected>Left</option>
+            <option value="right">Right</option>
+          </select>
+        </label>
       </section>
 
       <section class="settings-section">
@@ -59,7 +74,7 @@
           <label for="font-size-range">Font size</label>
           <div class="number-unit"><input id="font-size-number" type="number" min="12" max="120" step="1" value="36" /><span>px</span></div>
         </div>
-        <input id="font-size-range" class="range-input" type="range" min="12" max="120" step="1" value="36" />
+        <input id="font-size-range" class="range-input" type="range" min="12" max="120" step="0.1" value="36" />
 
         <div class="control-heading">
           <label for="word-spacing-range">Word spacing</label>
@@ -126,24 +141,18 @@
           <input id="show-leading-word" type="checkbox" checked />
           <span class="switch" aria-hidden="true"><span></span></span>
         </label>
-        <label class="switch-row switch-row-separated">
-          <span><strong>Show minimap</strong><small>Click or drag it to move through the text.</small></span>
-          <input id="minimap-visible" type="checkbox" checked />
-          <span class="switch" aria-hidden="true"><span></span></span>
-        </label>
-        <label class="select-row" for="minimap-side">
-          <span>Position</span>
-          <select id="minimap-side">
-            <option value="left" selected>Left</option>
-            <option value="right">Right</option>
-          </select>
-        </label>
       </section>
       <section class="settings-section ufli-section">
-        <button id="ufli-open" type="button" aria-haspopup="dialog" aria-controls="ufli-dialog">UFLI Decodable Texts</button>
-      </section>
-      <section class="settings-section ufli-section" aria-label="UFLI Supplemental Passages">
-        <button id="ufli-supplemental-open" type="button" aria-haspopup="dialog" aria-controls="ufli-dialog">UFLI Supplemental Passages</button>
+        <label class="switch-row">
+          <span><strong>Picture mode</strong><small>Show scene illustrations for supported UFLI passages.</small></span>
+          <input id="picture-mode" type="checkbox" />
+          <span class="switch" aria-hidden="true"><span></span></span>
+        </label>
+        <label class="switch-row switch-row-separated">
+          <span><strong>Show comprehension questions</strong><small>UFLI lessons 54–68</small></span>
+          <input id="show-comprehension-questions" type="checkbox" />
+          <span class="switch" aria-hidden="true"><span></span></span>
+        </label>
       </section>
     </aside>
 
@@ -172,7 +181,7 @@
         <input id="colour-hex" type="text" value="#FFFFFF" inputmode="text" maxlength="7" spellcheck="false" autocomplete="off" />
       </label>
     </div>
-
+
   </body>
 </html>
 
