@@ -1,14 +1,16 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import NumberLine from './NumberLine.svelte'
+  import OpenMiddle59 from './OpenMiddle59.svelte'
   import { decimalPlaces, display, formatTick, locate, targets, type LabelStyle } from './scale'
 
+  let { playing, openMiddle, practice }: { playing: boolean; openMiddle: boolean; practice: boolean } = $props()
   let line = $state<ReturnType<typeof NumberLine>>()
-  let marker = $state<number | null>(null)
-  let showNumbers = $state(true)
-  let showTicks = $state(true)
+  const markerLimit = 3
+  let markers = $state<number[]>([])
   let labelStyle = $state<LabelStyle>('decimal')
   let choosing = $state(false)
-  let playing = $state(false)
+  let previousMode = false
   let round = $state(0)
   let solved = $state(false)
   let finished = $state(false)
@@ -21,14 +23,16 @@
   const target = $derived(targets[round])
   const colour = { name: 'Jade', hex: '#39a58b' }
 
-  function switchMode(challenge: boolean) {
-    if (playing === challenge) return
-    playing = challenge
-    round = 0
-    totalMoves = 0
-    finished = false
-    startRound()
-  }
+  $effect.pre(() => {
+    if (playing === previousMode) return
+    previousMode = playing
+    untrack(() => {
+      round = 0
+      totalMoves = 0
+      finished = false
+      startRound()
+    })
+  })
 
   function startRound() {
     choosing = false
@@ -64,7 +68,7 @@
   function pick(value: number, unitsPerPixel: number) {
     choosing = false
     if (!playing) {
-      marker = value
+      if (markers.length < markerLimit) markers.push(value)
       return
     }
     const answer = locate(value, target.unit, unitsPerPixel)
@@ -86,14 +90,9 @@
 
 <main class="studio">
   <div class="standalone-line">
-    <div class="page-head">
-      <h1>Number Line</h1>
-      <nav aria-label="Number Line mode">
-        <button class="quiet" aria-pressed={!playing} onclick={() => switchMode(false)}>Explore</button>
-        <button class="quiet" aria-pressed={playing} onclick={() => switchMode(true)}>Find the Number</button>
-      </nav>
-    </div>
-
+    {#if openMiddle}
+      {#key practice}<OpenMiddle59 {practice} />{/key}
+    {:else}
     {#if playing}
       <section class="panel challenge-card" aria-label="Find the Number challenge">
         {#if finished}
@@ -124,54 +123,56 @@
 
     {#if !playing || !finished}
       <div class="panel line-panel">
-        <div class="line-tools">
-          <div class="display-tools" role="group" aria-label="Display">
-            <label><input type="checkbox" bind:checked={showNumbers}/> Numbers</label>
-            <label><input type="checkbox" bind:checked={showTicks}/> Ticks</label>
-            <label><span class="sr-only">Number format</span>
-              <select bind:value={labelStyle} disabled={!showNumbers}>
-                <option value="decimal">Decimals</option>
-                <option value="fraction">Fractions</option>
-              </select>
-            </label>
-          </div>
-          {#if !playing}
-            <div class="marker-tools">
-              <button class="quiet" aria-pressed={choosing} onclick={choose}>{choosing ? 'Cancel placement' : 'Place marker'}</button>
-              {#if marker !== null}<button class="quiet" onclick={() => { marker = null; choosing = false }}>Clear marker</button>{/if}
-            </div>
-          {/if}
-        </div>
         {#key viewKey}
-          <NumberLine bind:this={line} value={playing ? guess : marker} {colour} {showNumbers} {showTicks} {labelStyle}
+          <NumberLine bind:this={line} value={playing ? guess : markers[0] ?? null}
+            additionalValues={playing ? [] : markers.slice(1)} {colour} {labelStyle}
             markerLabel={playing ? 'Selected answer' : 'Value marker'} markerEditable={!playing}
-            onchange={value => marker = value}
+            onchange={(value, index) => { markers[index] = value }}
             onpick={choosing ? pick : undefined}
-            onmove={() => { if (playing && !solved) moves++ }}/>
+            onmove={() => { if (playing && !solved) moves++ }}>
+            {#snippet tools()}
+              <div class="line-tools">
+                <select aria-label="Number format" bind:value={labelStyle}>
+                  <option value="decimal">Decimals</option>
+                  <option value="fraction">Fractions</option>
+                </select>
+                {#if !playing}
+                  <button class="quiet" aria-pressed={choosing} disabled={markers.length >= markerLimit} onclick={choose}>{choosing ? 'Cancel placement' : markers.length ? 'Place Another Marker' : 'Place Marker'}</button>
+                  {#if markers.length}<button class="quiet" onclick={() => { markers = []; choosing = false }}>Clear Markers</button>{/if}
+                {/if}
+              </div>
+            {/snippet}
+          </NumberLine>
         {/key}
-        <p class="controls-hint">{!playing && choosing ? 'Click a point, or press Enter to place a marker at the centre guide.' : 'Click or hold to zoom. Shift reverses zoom. Drag to pan, or focus the line and use the arrow keys.'}</p>
       </div>
+      <div class="controls-hints">
+        <p class="controls-hint">{!playing && choosing ? 'Click a point, or press Enter to place a marker at the centre guide.' : 'Click or hold to zoom. Shift reverses zoom. Drag to pan, or focus the line and use the arrow keys.'}</p>
+        <p class="controls-hint touch-hint">Pinch to zoom out or spread two fingers to zoom in.</p>
+      </div>
+    {/if}
     {/if}
   </div>
 </main>
 
 <style>
-  .standalone-line { max-width:90rem; margin-inline:auto; padding:clamp(.6rem,3vw,2rem); display:grid; gap:.8rem; }
-  .page-head,.target-row,.line-tools,.display-tools,.marker-tools {
+  .standalone-line { padding-block-end:clamp(.6rem,3vw,2rem); padding-inline:.25rem; display:grid; gap:.8rem; }
+  .target-row,.line-tools {
     display:flex; gap:.45rem .7rem; align-items:center; flex-wrap:wrap;
   }
-  .page-head,.target-row,.line-tools { justify-content:space-between; }
-  h1 { margin:0; font-size:clamp(1.8rem,4vw,3rem); line-height:1.1; letter-spacing:-.045em; }
-  nav { display:flex; flex-wrap:wrap; gap:.35rem; }
-  nav :global(button[aria-pressed=true]) { background:var(--brand); color:var(--brand-text); border-color:var(--brand); }
-  .line-panel { container-type:inline-size; }
-  .line-tools label,.target-row label { display:flex; gap:.35rem; align-items:center; }
+  .target-row { justify-content:space-between; }
+  .standalone-line .line-panel { container-type:inline-size; padding-inline:.35rem; }
+  .target-row label { display:flex; gap:.35rem; align-items:center; }
   input[type=checkbox] { accent-color:var(--brand); inline-size:1.15em; block-size:1.15em; }
   .target { color:var(--brand); font-size:1.4em; }
   .challenge-card { display:grid; justify-items:start; gap:.5rem; }
   .target-row { width:100%; }
   .moves,.controls-hint { font-size:.88rem; color:var(--sub); }
+  .controls-hint { margin:0; }
+  .controls-hints { display:grid; gap:.35rem; }
+  .touch-hint { display:none; }
+  @media (any-pointer:coarse) {
+    .touch-hint { display:block; }
+  }
   .result:empty { display:none; }
   .result { font-weight:700; }
-  .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 </style>

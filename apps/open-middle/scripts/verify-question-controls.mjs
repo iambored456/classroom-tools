@@ -10,7 +10,7 @@ const errors = []
 page.on('pageerror', error => errors.push(error.message))
 try {
  await page.goto(base)
- const ids = await page.locator('.problem-link').evaluateAll(links => links.map(link => link.hash.slice(1)))
+ const ids = await page.locator('.problem-link').evaluateAll(links => links.map(link => link.dataset.questionId))
  assert.ok(ids.includes('34') && ids.includes('109-comparing-fractions'))
  await page.locator('#qr-share').click()
  assert.equal(await page.locator('.qr-share-url').getAttribute('href'), published)

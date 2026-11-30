@@ -43,9 +43,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, .flashcard:focus-vis
 .set-title > span { font-size: .75em; color: var(--muted); }
 .set-progress { display: block; height: 4px; margin-top: .35rem; border-radius: 3px; background: var(--soft); overflow: hidden; }
 .set-progress > span { display: block; height: 100%; background: var(--ink); }
-.set-bottom { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem; font-size: .8rem; color: var(--muted); }
 @container (max-height: 10rem) {
-  .set-count, .set-progress, .set-bottom { display: none; }
+  .set-count, .set-progress { display: none; }
 }
 
 :where(html[data-reduced-motion="true"]) .set-card { transition: none; }

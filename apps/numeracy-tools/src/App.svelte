@@ -1,4 +1,5 @@
 <script lang="ts">
+  import '../../../packages/open-middle-core/src/palette.css'
   import { exitDoorPath } from '../../../packages/navigation-icons/index'
   import { onMount } from 'svelte'
   import { qrShare } from '@classroom-tools/qr-share'
@@ -22,7 +23,16 @@
   const diceRoute = 'dice-roller'
   let diceOpen = $state(window.location.hash === '#' + diceRoute)
   const numberLineRoute = 'number-line'
-  let numberLineOpen = $state(window.location.hash === '#' + numberLineRoute)
+  const numberLineModes = [
+    { name: 'Explore', icon: undefined, route: numberLineRoute },
+    { name: 'Find the Number', icon: undefined, route: numberLineRoute },
+    { name: 'Open Middle #59', icon: undefined, route: 'number-line-open-middle-59' },
+    { name: '#59 Practice', icon: undefined, route: 'number-line-59-practice' },
+  ]
+  const numberLineModeFromHash = () => numberLineModes.findIndex(mode => window.location.hash === '#' + mode.route)
+  let numberLineMode = $state(Math.max(0, numberLineModeFromHash()))
+  let numberLineOpen = $state(numberLineModeFromHash() >= 0)
+  const openMiddleSelected = $derived(numberLineOpen && numberLineMode >= 2)
   const studioRoute = 'fraction-studio'
   let studioOpen = $state(window.location.hash === '#' + studioRoute)
   const diagnosticRoute = 'cycle-4-diagnostic'
@@ -34,6 +44,9 @@
   let diagnosticComponent: Promise<typeof import('./diagnostic/Diagnostic.svelte')> | undefined = $state()
   const toolOpen = $derived(diceOpen || numberLineOpen || studioOpen || substitutionOpen || transformationsOpen || zerosOpen || diagnosticOpen)
   const toolTitle = $derived(diceOpen ? 'Dice Roller' : numberLineOpen ? 'Number Line' : studioOpen ? 'Fraction Studio' : transformationsOpen ? 'Transformations Visualization' : substitutionOpen ? 'Substitution Visualization' : zerosOpen ? 'Zeros Cannonball' : diagnosticOpen ? diagnosticTitle : '')
+  const modes = $derived(studioOpen ? studioModes : numberLineModes)
+  const modeIndex = $derived(studioOpen ? studioMode : numberLineMode)
+  const activeMode = $derived(modes[modeIndex])
   let settingsOpen = $state(false)
   let substitution: { openSettings: () => void } | undefined = $state()
   let transformations: { openSettings: () => void } | undefined = $state()
@@ -42,7 +55,9 @@
   function syncRoute() {
     settingsOpen = false
     diceOpen = window.location.hash === '#' + diceRoute
-    numberLineOpen = window.location.hash === '#' + numberLineRoute
+    const routeMode = numberLineModeFromHash()
+    numberLineOpen = routeMode >= 0
+    if (routeMode !== 0 || numberLineMode !== 1) numberLineMode = Math.max(0, routeMode)
     studioOpen = window.location.hash === '#' + studioRoute
     studioMenuOpen = false
     if (!studioOpen) studioMode = 0
@@ -61,20 +76,20 @@
     ? `${window.location.protocol}//${window.location.hostname}:5173/`
     : new URL('../', new URL(import.meta.env.BASE_URL, window.location.origin)).pathname
   const featuredTools = [
-    { id: 'numberle', name: 'Numberle', topic: 'Math', description: 'Guess the hidden equation in six tries. Daily, unlimited, and teacher-set math puzzles.', image: 'Numberle-preview.svg', color: '#d5eadc' },
-    { id: 'open-middle', name: 'Open Middle Math', topic: 'Math', description: 'Solve interactive, open-ended math problems.', image: 'OpenMiddle-preview.svg', color: '#e5dcf2' },
+    { id: 'numberle', name: 'Numberle', topic: 'Math', image: 'Numberle-preview.svg', color: '#d5eadc' },
+    { id: 'open-middle', name: 'Open Middle Math', topic: 'Math', image: 'OpenMiddle-preview.svg', color: '#e5dcf2' },
   ]
   const tools = [
-    { id: diceRoute, name: 'Dice Roller', topic: 'Probability', description: 'Roll a handful of dice and explore the individual values and their sum.', image: '', color: '#cce3d5' },
-    { id: numberLineRoute, name: 'Number Line', topic: 'Math', description: 'Pan and zoom to explore negative numbers, decimals, and place value.', image: '', color: '#dcf0e6' },
-    { id: studioRoute, name: 'Fraction Studio', topic: 'Workplace numeracy', description: 'Paint tiles and practise fractions, decimals, percents, and money.', image: '', color: '#d8e9d9' },
-    { id: 'transformations-visualization', name: 'Transformations Visualization', topic: 'Functions', description: 'Move, stretch, and reflect a parabola by changing its equation.', image: '', color: '#dceaf1' },
-    { id: 'substitution-visualization', name: 'Substitution Visualization', topic: 'Algebra', description: 'Unpack substitution, one animated step at a time.', image: '', color: '#e5dcf2' },
-    { id: 'zeros-cannonball', name: 'Zeros Cannonball', topic: 'Quadratics', description: 'Factor, find the zeros, and fire a cannonball along a parabola.', image: '', color: '#f0e3cb' },
-    { id: diagnosticRoute, name: diagnosticTitle, topic: 'Grade 10 Academic Mathematics', description: 'Check factoring skills and build your next-practice checklist.', image: '', color: '#d5eadc' },
-    { id: 'coordinates', name: 'Coordinates', topic: 'Coordinate geometry', description: 'Read and plot ordered pairs on a coordinate plane.', image: 'Coordinates-screenshot.png', color: '#d7ebf0' },
-    { id: 'simple-compound-interest', name: 'Simple & Compound Interest', topic: 'Financial literacy', description: 'Compare how savings grow with simple and compound interest.', image: 'SimpleCompoundInterest-screenshot.png', color: '#f0e1d1' },
-    { id: 'tax-brackets-marble-visual', name: 'Tax Brackets', topic: 'Financial literacy', description: 'Explore deductions, tax brackets, and take-home pay.', image: 'TaxBracketsMarbleVisual-screenshot.png', color: '#d6e9e2' },
+    { id: diceRoute, name: 'Dice Roller', topic: 'Probability', image: '', color: '#cce3d5' },
+    { id: numberLineRoute, name: 'Number Line', topic: 'Math', image: '', color: '#dcf0e6' },
+    { id: studioRoute, name: 'Fraction Studio', topic: 'Workplace numeracy', image: '', color: '#d8e9d9' },
+    { id: 'transformations-visualization', name: 'Transformations Visualization', topic: 'Functions', image: '', color: '#dceaf1' },
+    { id: 'substitution-visualization', name: 'Substitution Visualization', topic: 'Algebra', image: '', color: '#e5dcf2' },
+    { id: 'zeros-cannonball', name: 'Zeros Cannonball', topic: 'Quadratics', image: '', color: '#f0e3cb' },
+    { id: diagnosticRoute, name: diagnosticTitle, topic: 'Grade 10 Academic Mathematics', image: '', color: '#d5eadc' },
+    { id: 'coordinates', name: 'Coordinates', topic: 'Coordinate geometry', image: 'Coordinates-screenshot.png', color: '#d7ebf0' },
+    { id: 'simple-compound-interest', name: 'Simple & Compound Interest', topic: 'Financial literacy', image: 'SimpleCompoundInterest-screenshot.png', color: '#f0e1d1' },
+    { id: 'tax-brackets-marble-visual', name: 'Tax Brackets', topic: 'Financial literacy', image: 'TaxBracketsMarbleVisual-screenshot.png', color: '#d6e9e2' },
   ]
 
   onMount(() => {
@@ -147,29 +162,34 @@
     studioMenuTrigger?.focus()
   }} />
 
-<div class="app" class:landing={!toolOpen} class:dark-mode={darkMode}>
-    <header class="sets-header" class:studio-header={studioOpen} class:transformations-header={transformationsOpen} class:zeros-header={zerosOpen}>
+<div class="app" class:landing={!toolOpen} class:dark-mode={darkMode} class:open-middle-theme={openMiddleSelected}>
+    <header class="sets-header" class:studio-header={studioOpen || numberLineOpen} class:transformations-header={transformationsOpen} class:zeros-header={zerosOpen}>
       <a class="icon-button" href={toolOpen ? "#" : hubUrl} aria-label={toolOpen ? "Return to Numeracy Tools" : "Return to Classroom Tools"} title={toolOpen ? "Return to Numeracy Tools" : "Classroom Tools home"}>
         <svg viewBox={toolOpen ? "0 0 24 24" : "1.5 1.5 21 21"} aria-hidden="true"><path d={toolOpen ? exitDoorPath : "m3.5 11 8.5-7 8.5 7M6 9.5V20h12V9.5M9.5 20v-6h5v6"} /></svg>
       </a>
-      {#if studioOpen}
+      {#if studioOpen || numberLineOpen}
         <details class="studio-mode" bind:open={studioMenuOpen}
           onfocusout={event => {
             if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) studioMenuOpen = false
           }}>
-          <summary bind:this={studioMenuTrigger} aria-label={'Fraction Studio mode: ' + studioModes[studioMode].name}>
-            <StudioIcon name={studioModes[studioMode].icon} />
-            {studioModes[studioMode].name}
+          <summary bind:this={studioMenuTrigger} aria-label={toolTitle + ' mode: ' + activeMode.name}>
+            {#if activeMode.icon}<StudioIcon name={activeMode.icon} />{/if}
+            {activeMode.name}
             <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="m2 4 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" /></svg>
           </summary>
           <div class="studio-mode-options">
-            {#each studioModes as item, i}
-              <button type="button" aria-pressed={studioMode === i} onclick={() => {
-                studioMode = i
+            {#each modes as item, i}
+              <button type="button" aria-pressed={modeIndex === i} onclick={() => {
+                if (studioOpen) studioMode = i
+                else {
+                  const route = numberLineModes[i].route
+                  history.replaceState(history.state, '', '#' + route)
+                  numberLineMode = i
+                }
                 studioMenuOpen = false
                 studioMenuTrigger?.focus()
               }}>
-                <StudioIcon name={item.icon} />{item.name}
+                {#if item.icon}<StudioIcon name={item.icon} />{/if}{item.name}
               </button>
             {/each}
           </div>
@@ -189,7 +209,7 @@
       <button class="icon-button" type="button" title="Show QR code" use:qrShare={{
         app: 'numeracy-tools',
         title: toolTitle || 'Numeracy Tools',
-        hash: diceOpen ? diceRoute : numberLineOpen ? numberLineRoute : studioOpen ? studioRoute : transformationsOpen ? 'transformations-visualization' : substitutionOpen ? 'substitution-visualization' : zerosOpen ? 'zeros-cannonball' : diagnosticOpen ? diagnosticRoute : '',
+        hash: diceOpen ? diceRoute : numberLineOpen ? numberLineModes[numberLineMode].route : studioOpen ? studioRoute : transformationsOpen ? 'transformations-visualization' : substitutionOpen ? 'substitution-visualization' : zerosOpen ? 'zeros-cannonball' : diagnosticOpen ? diagnosticRoute : '',
       }}></button>
       {#if !studioOpen}
       <button class="icon-button" onclick={toggleTheme} aria-label={darkMode ? 'Use light mode' : 'Use dark mode'} title={darkMode ? 'Use light mode' : 'Use dark mode'}>
@@ -211,7 +231,7 @@
   {:else if diceOpen}
     <DiceRoller />
   {:else if numberLineOpen}
-    <ExploreNumberLine />
+    <ExploreNumberLine playing={numberLineMode === 1} openMiddle={openMiddleSelected} practice={numberLineMode === 3} />
   {:else if transformationsOpen}
     <TransformationsVisualization bind:this={transformations} bind:settingsOpen />
   {:else if substitutionOpen}
@@ -298,7 +318,6 @@
           <span class="set-copy">
             <span class="set-count">{tool.topic}</span>
             <span class="set-title">{tool.name} <span aria-hidden="true">↗</span></span>
-            <span class="set-bottom">{tool.description}</span>
           </span>
         </a>
       {/each}
@@ -308,6 +327,40 @@
 </div>
 
 <style>
+  .app.open-middle-theme {
+    --canvas:var(--open-middle-desk);
+    --paper:var(--open-middle-paper);
+    --soft:var(--open-middle-paper-soft);
+    --ink:var(--open-middle-ink);
+    --muted:var(--open-middle-muted-ink);
+    --line:var(--open-middle-paper-edge);
+  }
+  .app.open-middle-theme.dark-mode {
+    --open-middle-desk:#292018;
+    --open-middle-paper:#392d23;
+    --open-middle-paper-soft:#49392c;
+    --open-middle-ink:#fff0dc;
+    --open-middle-muted-ink:#dbc2a6;
+    --open-middle-paper-edge:#80654f;
+    --open-middle-accent:#e2b789;
+    --open-middle-focus:#efc99d;
+  }
+  .app.open-middle-theme:has(:global(.studio)) { --studio-shell:var(--canvas); }
+  .open-middle-theme :global(.studio) {
+    --sheet:var(--canvas);
+    --surface:var(--paper);
+    --ground:var(--soft);
+    --text:var(--ink);
+    --sub:var(--muted);
+    --border:var(--line);
+    --brand:var(--open-middle-accent);
+    --brand-text:var(--paper);
+  }
+  .open-middle-theme .studio-mode summary:focus-visible,
+  .open-middle-theme :global(.icon-button:focus-visible),
+  .open-middle-theme :global(.studio button:focus-visible) {
+    outline-color:var(--open-middle-focus);
+  }
   .dice-preview { display:flex; align-items:center; justify-content:center; background:#205447; }
   .dice-preview :global(svg) { width:26%; max-height:75%; }
   .dice-preview :global(svg:nth-child(2)) { width:38%; }

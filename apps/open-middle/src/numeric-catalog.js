@@ -13,6 +13,7 @@ const decimalAdditionRows = (sumWholePlaces = 1) => {
 }
 const output={type:'output'}
 const make=(id,title,slotCount,rows,extra={})=>({id,title,slotCount,rows,layout:'digit-task',category:'Number',digits,unique:true,instruction:'Use each digit at most once. Fill every space to make a true statement.',...extra})
+const fractionComparison = {category: 'Fractions', digits: digits.slice(1), visual: 'fraction-line'}
 export const numericQuestions = [
  make('13-blanks','Decomposing Numbers to 10 — Blanks',10,Array.from({length:5},(_,i)=>[s(i*2),'+',s(i*2+1),'=','10']),{displayId:4,unique:false,category:'Addition',instruction:'Add one digit in each circle to make ten. You may reuse digits, including within a row.',rule:'make-ten'}),
  make(16,'Adding Single Digits',3,[[s(0),'+',s(1),'=',s(2)]],{category:'Addition',rule:'single-add'}),
@@ -42,7 +43,26 @@ export const numericQuestions = [
  make(107,'Comparing Decimals 1',8,[[{type:'group',parts:[s(0),'.',n(1,3)]}],[{type:'group',parts:[s(4),'.',n(5,3)]}]],{category:'Decimals',instruction:'Use digits 0 to 9 at most once across both decimals. Make one decimal greater than 5 and the other less than 5.',rule:'decimals-around-five',sourceUrl:'https://www.openmiddle.com/comparing-decimals-1/'}),
  make(108,'Comparing Decimals 2',8,[[{type:'group',parts:[s(0),'.',n(1,3)]}],[{type:'group',parts:[s(4),'.',n(5,3)]}]],{category:'Decimals',instruction:'Use digits 0 to 9 at most once across both decimals. Make two decimals on opposite sides of 5, equally far from 5 and as close to 5 as possible.',rule:'closest-decimals-five',sourceUrl:'https://www.openmiddle.com/comparing-decimals-2/'}),
  make(109,'Equivalent Fractions',7,[[f(s(0),s(1)),'=',f(s(2),s(3)),'=',f(s(4),n(5))]],{category:'Fractions',instruction:'Use each digit at most once. Make three equivalent fractions.',rule:'equivalent-fractions',leading:[5]}),
- make('109-comparing-fractions','Comparing Fractions',4,[[f(s(0),s(1)),'<',f('1','2')],[f(s(2),s(3)),'>',f('1','2')]],{displayId:109,digits:digits.slice(1),category:'Fractions',instruction:'Choose four different digits from 1–9. Build one fraction below ½ and another above ½. The printed 1s and 2s stay in place.',rule:'fractions-around-half',sourceUrl:'https://www.openmiddle.com/comparing-fractions/'}),
+ make('109-comparing-fractions', 'Comparing Fractions 1', 4, [[f(s(0),s(1)),'<',f('1','2')],[f(s(2),s(3)),'>',f('1','2')]], {
+  ...fractionComparison, displayId: 109, benchmark: [1, 2], rule: 'fractions-around-half',
+  instruction: 'Use digits 1 to 9 at most once. Build one fraction below 1/2 and another above 1/2. The printed digits stay fixed.',
+  sourceUrl: 'https://www.openmiddle.com/comparing-fractions/',
+ }),
+ make(110, 'Comparing Fractions 2', 8, [[f(s(0),s(1)),'=',f(s(2),s(3))],[f(s(4),s(5)),'>',f(s(6),s(7))]], {
+  ...fractionComparison, rule: 'equal-and-greater-fractions',
+  instruction: 'Use digits 1 to 9 at most once to make both fraction statements true.',
+  sourceUrl: 'https://www.openmiddle.com/comparing-fractions-4/',
+ }),
+ make(111, 'Comparing Fractions 3', 2, [[f(s(0),s(1))]], {
+  ...fractionComparison, benchmark: [5, 11], rule: 'closest-fraction-to-5-elevenths',
+  instruction: 'Use digits 1 to 9 at most once to build the fraction closest to 5/11.',
+  sourceUrl: 'https://www.openmiddle.com/comparing-fractions-2/',
+ }),
+ make(112, 'Comparing Fractions 4', 6, [[f(s(0),s(1)),'<',f(s(2),s(3)),'<',f(s(4),s(5))]], {
+  ...fractionComparison, rule: 'increasing-fractions',
+  instruction: 'Use digits 1 to 9 at most once. Build three fractions in increasing order.',
+  sourceUrl: 'https://www.openmiddle.com/comparing-fractions-3/',
+ }),
  make(113,'Comparing Hundredths and Tenths, Fractions and Decimals 1',6,[[{type:'group',parts:['0.',n(0)]},'<',f(s(2),'10'),'<','0.65','<',f(n(3),'100'),'<',{type:'group',parts:['0.',s(5)]}]],{digits:digits.slice(1),category:'Decimals',rule:'ordered-decimals'}),
  make(114,'Comparing Hundredths and Tenths, Fractions and Decimals 2',6,[[{type:'group',parts:['0.',s(0)]},'<',{type:'group',parts:[f(s(1),'10'),'+',f(n(2),'100')]},'<',{type:'group',parts:['0.',n(4)]},'<','0.75']],{digits:digits.slice(1),category:'Decimals',rule:'ordered-sum'}),
  make(116,'Fraction and Decimal',4,[[f(s(0),s(1)),'=',{type:'group',parts:[s(2),'.',s(3)]}]],{category:'Fractions',instruction:'Use each digit at most once to make an equal fraction and decimal.',rule:'fraction-decimal'}),
@@ -118,6 +138,22 @@ export function evaluateNumeric(q,a,mode=q.modes?.[0][0]) {
  case 'multiple-ten': {const p=a[0]*a[1]*10,goal=mode==='greater'?p>500:p<500;return check(p===num(2,3)&&goal,`${a[0]} × ${a[1]*10} = ${p}. ${p!==num(2,3)?'Check the product digits.':!goal?'Try the selected size goal.':'Your equation meets the goal.'}`)}
  case 'compare-fractions':return check(a[0]*a[3]>a[2]*a[1]&&a[4]*a[7]===a[6]*a[5],`Comparison is ${a[0]*a[3]>a[2]*a[1]?'true':'false'}; equality is ${a[4]*a[7]===a[6]*a[5]?'true':'false'}.`)
  case 'fractions-around-half':{const relation=(top,bottom)=>2*top<bottom?'less than':2*top===bottom?'equal to':'greater than';return check(2*a[0]<a[1]&&2*a[2]>a[3],`${a[0]}/${a[1]} is ${relation(a[0],a[1])} 1/2. ${a[2]}/${a[3]} is ${relation(a[2],a[3])} 1/2.`)}
+ case 'equal-and-greater-fractions': {
+  const equal = a[0] * a[3] === a[2] * a[1]
+  const greater = a[4] * a[7] > a[6] * a[5]
+  return check(equal && greater, `The first statement is ${equal ? 'true' : 'false'}. The second statement is ${greater ? 'true' : 'false'}.`)
+ }
+ case 'closest-fraction-to-5-elevenths': {
+  const [numerator, denominator] = a
+  const difference = Math.abs(11 * numerator - 5 * denominator)
+  // The smallest possible distance with two distinct digits is 1/99.
+  if (difference * 9 === denominator) return check(true, 'You found the closest possible fraction to 5/11.')
+  return check(false, `Your fraction is about ${fmt(difference / (11 * denominator))} away from 5/11. Can you get closer?`)
+ }
+ case 'increasing-fractions': {
+  const increasing = a[0] * a[3] < a[2] * a[1] && a[2] * a[5] < a[4] * a[3]
+  return check(increasing, increasing ? 'Your fractions increase from left to right.' : 'Make each fraction strictly greater than the one before it.')
+ }
  case 'equivalent-fractions':if(!a[1]||!a[3]||!num(5))return result('invalid','A denominator cannot be zero.');return check(a[0]*a[3]===a[2]*a[1]&&a[0]*num(5)===a[4]*a[1],`Fraction values: ${fmt(a[0]/a[1])}, ${fmt(a[2]/a[3])}, ${fmt(a[4]/num(5))}.`)
  case 'ordered-decimals':{const v=[num(0),a[2]*10,65,num(3),a[5]*10];return check(v.every((x,i)=>!i||v[i-1]<x),`${v.map(x=>fmt(x/100)).join(' < ')} ${v.every((x,i)=>!i||v[i-1]<x)?'is true.':'is not yet true.'}`)}
  case 'ordered-sum':{const v=[a[0]*10,a[1]*10+num(2),num(4),75];return check(v.every((x,i)=>!i||v[i-1]<x),`${v.map(x=>fmt(x/100)).join(' < ')} ${v.every((x,i)=>!i||v[i-1]<x)?'is true.':'is not yet true.'}`)}

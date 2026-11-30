@@ -1,3 +1,5 @@
+@import '../../../packages/open-middle-core/src/palette.css';
+
 @font-face {
   font-family: 'Atkinson Hyperlegible Next';
   src: url('../../class-clock/fonts/AtkinsonHyperlegibleNext-Regular.woff2') format('woff2');
@@ -16,12 +18,12 @@
 
 :root {
   --app-font: 'Atkinson Hyperlegible Next', Arial, sans-serif;
-  --desk: #eadac5;
-  --paper: #fffaf2;
-  --paper-soft: #f6ecdf;
-  --ink: #392e25;
-  --muted-ink: #6b594a;
-  --paper-edge: #c9b49b;
+  --desk: var(--open-middle-desk);
+  --paper: var(--open-middle-paper);
+  --paper-soft: var(--open-middle-paper-soft);
+  --ink: var(--open-middle-ink);
+  --muted-ink: var(--open-middle-muted-ink);
+  --paper-edge: var(--open-middle-paper-edge);
   font-size: 112.5%;
   color-scheme: light;
 }
@@ -46,7 +48,7 @@ svg text, .ex-diagram text, .mp-coordinate-graph text { font-family: var(--app-f
 .nm-shapes svg text { font-size: 18px; }
 
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
-  outline-color: #795536;
+  outline-color: var(--open-middle-focus);
 }
 
 .landing h1 { letter-spacing: -.025em; }
@@ -105,8 +107,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   color: var(--ink);
 }
 .ex-workspace .ex-primary, .ex-tabs button[aria-pressed='true'], .mp-actions button:not(.mp-secondary) {
-  background: #624b37;
-  border-color: #624b37;
+  background: var(--open-middle-accent);
+  border-color: var(--open-middle-accent);
   color: #fffaf2;
 }
 .ex-workspace button:hover, .nm-saved-work button:hover { background: #efdfc9; }

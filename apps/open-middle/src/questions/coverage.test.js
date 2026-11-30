@@ -30,6 +30,6 @@ test('both #109 fraction activities keep separate routes and clear labels',()=>{
  const comparing=findQuestion('#109-comparing-fractions')
  assert.ok(comparing)
  assert.equal(comparing.sourceUrl,'https://www.openmiddle.com/comparing-fractions/')
- assert.equal(questionLabel(comparing),'#109 - Comparing Fractions')
+ assert.equal(questionLabel(comparing),'#109 - Comparing Fractions 1')
  assert.equal(questionLabel(findQuestion('#109')),'#109 - Equivalent Fractions')
 })

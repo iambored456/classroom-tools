@@ -102,6 +102,11 @@ const homeControls = question => `<nav class="home-controls" aria-label="Questio
 const numeracyToolsUrl = location.pathname.includes('/open-middle/')
   ? new URL('../numeracy-tools/', location.href).href
   : 'https://iambored456.github.io/classroom-tools/numeracy-tools/'
+const numberLineActivityUrl = new URL(
+  '#number-line-open-middle-59',
+  import.meta.env.DEV ? `${location.protocol}//${location.hostname}:5198/numeracy-tools/` : numeracyToolsUrl,
+).href
+const questionHref = question => String(question.id) === '59' ? numberLineActivityUrl : `#${question.id}`
 const landingHome = `<a class="icon landing-home" href="${numeracyToolsUrl}" aria-label="Return to Numeracy Tools" title="Return to Numeracy Tools"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${icons.exit}</svg></a>`
 const instructions = question => `<p class="instructions">${question.instruction}</p>`
 const bank = problem => `<div class="bank" data-layout="${problem.layout}" aria-label="Available digits; drop here to return a digit">${problem.digits.map(d=>`<button class="digit ${slots.includes(d)?'used':''} ${selected===d?'selected':''}" data-digit="${d}" aria-label="Digit ${d}${slots.includes(d)?', already placed':''}" ${slots.includes(d)?'disabled':''}>${d}</button>`).join('')}</div>`
@@ -123,7 +128,7 @@ function render() {
  app.className = [doubleSpace ? 'double-space' : '', customQuestion(problem)?`custom-question ${problem.layout==='digit-task'?'numeric-question':''}`:''].join(' ')
  document.title = problem ? `${questionLabel(problem)} · Open Middle` : 'Open Middle · Classroom Tools'
  if (!problem) {
-  app.innerHTML = `<main class="landing"><div class="landing-heading"><h1>Open Middle Math</h1>${landingHome}</div><p class="collection-count">${questions.length} activities</p><div class="problem-list">${questions.map((question,index)=>`${index>0 && gradeBoundaries.some(boundary=>questionOrder(questions[index-1])<=boundary && questionOrder(question)>boundary)?'<hr class="grade-divider" aria-label="Grade boundary">':''}<a class="problem-link" href="#${question.id}">🚩${escapeHtml(questionLabel(question))}</a>`).join('')}</div></main>`
+  app.innerHTML = `<main class="landing"><div class="landing-heading"><h1>Open Middle Math</h1>${landingHome}</div><p class="collection-count">${questions.length} activities</p><div class="problem-list">${questions.map((question,index)=>`${index>0 && gradeBoundaries.some(boundary=>questionOrder(questions[index-1])<=boundary && questionOrder(question)>boundary)?'<hr class="grade-divider" aria-label="Grade boundary">':''}<a class="problem-link" data-question-id="${question.id}" href="${escapeHtml(questionHref(question))}">🚩${escapeHtml(questionLabel(question))}</a>`).join('')}</div></main>`
   mountQrShare(document.querySelector('.landing-heading'))
   landingPreviews=mountQuestionPreviews(document.querySelector('.problem-list'))
   return
@@ -131,7 +136,10 @@ function render() {
  if(customQuestion(problem)){
   const numeric=problem.layout==='digit-task'
   const feedbackCopy=problem.encourageAttempts?'Every complete arrangement turns green. Use the sum and distance from 100 to find ways to improve.':'Once every space is filled, green means the goal is met; red means keep exploring.'
-  const helpCopy=numeric?`Drag a digit, or select a digit and then a space. Select a filled space to return its digit. You can also type digits and use the arrow keys, Backspace, or Delete. ${feedbackCopy} ${problem.pairCount?'Fill the answer spaces yourself. Each pair has its own bank; complete two different true equations.':'Calculated answers update automatically.'} Use the corner arrow to reset and the Settings section below to save or compare arrangements.`:'Follow the question’s directions and explore different answers. Use the controls beside the activity to check or reset your work. Digit spaces support dragging, selecting, and typing. Work is saved in this browser as you go.'
+  const activityHelp=problem.visual==='fraction-line'
+   ? `Drag a completed fraction anywhere onto the line or select its Plot button to see its exact position. Plots stay on the line while you build more fractions, and are saved in this browser. <a href="${escapeHtml(problem.sourceUrl)}" target="_blank" rel="noreferrer">Original Open Middle problem</a>.`
+   : problem.pairCount?'Fill the answer spaces yourself. Each pair has its own bank; complete two different true equations.':'Calculated answers update automatically.'
+  const helpCopy=numeric?`Drag a digit, or select a digit and then a space. Select a filled space to return its digit. You can also type digits and use the arrow keys, Backspace, or Delete. ${feedbackCopy} ${activityHelp} Use the corner arrow to reset and the Settings section below to save or compare arrangements.`:'Follow the question’s directions and explore different answers. Use the controls beside the activity to check or reset your work. Digit spaces support dragging, selecting, and typing. Work is saved in this browser as you go.'
   app.innerHTML=`${homeControls(problem)}${questionTools(problem)}<main class="workspace collection-workspace ${numeric?'':'fitted-question'}" aria-label="${escapeHtml(questionLabel(problem))}">${numeric?'':`<div class="window-fit-content"><h1 class="question-title">${escapeHtml(questionLabel(problem))}</h1>`}<div id="interactive-question"></div>${numeric?'':'</div>'}</main>${helpDialog(helpCopy,numeric)}`
   bindQuestionControls(problem)
   const target=document.querySelector('#interactive-question')

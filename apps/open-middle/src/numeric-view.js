@@ -4,23 +4,42 @@ import {evaluateNumeric,evaluateNumericPairs,isUnique,placeNumeric,subtractionDi
 import {numberAt} from '@classroom-tools/open-middle-core'
 import {baseTenBlocks} from '@classroom-tools/open-middle-core/blocks'
 import {subtractionModel,subtractionVisual} from './subtraction-visual.js'
+import {fractionMarkup,mountFractionCheck} from './fraction-check.js'
 
 const esc=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 export function mountNumeric(container,q,{secondaryContainer,dragAssistEnabled=()=>false,nested=false,onChange=()=>{}}={}) {
  if(q.pairCount===2)return mountNumericPairs(container,q,{secondaryContainer,dragAssistEnabled})
+ const hasFractionLine = q.visual === 'fraction-line'
  container.innerHTML='<div class="nm-view"></div><p class="nm-feedback" role="status" aria-live="polite" aria-atomic="true"></p>'
+  + (hasFractionLine ? '<section class="nm-fraction-check" aria-label="Plot fractions"></section>' : '')
  const view=container.querySelector('.nm-view'),status=container.querySelector('.nm-feedback')
  const windowFit=nested?{fit(){},cleanup(){}}:fitToWindow(container)
  const storageKey=`open-middle-work-v1-${q.id}`
  let slots=Array(q.slotCount).fill(null),mode=q.modes?.[0][0],attempts=[],selected=null
+ const plots = []
  try {const saved=JSON.parse(localStorage.getItem(storageKey));if(saved){
   if(Array.isArray(saved.slots)&&saved.slots.length===q.slotCount&&saved.slots.every(x=>x===null||q.digits.includes(x)))slots=saved.slots
   if(q.modes?.some(x=>x[0]===saved.mode))mode=saved.mode
   if(Array.isArray(saved.attempts))attempts=saved.attempts.filter(x=>Array.isArray(x.slots)&&x.slots.length===q.slotCount&&x.slots.every(v=>q.digits.includes(v))).slice(-20)
+  if (hasFractionLine && Array.isArray(saved.plots)) {
+   const seen = new Set()
+   for (const fraction of saved.plots) {
+    if (!Array.isArray(fraction) || fraction.length !== 2 || !fraction.every(digit => q.digits.includes(digit)) || fraction[0] === fraction[1]) continue
+    const name = fraction.join('/')
+    if (seen.has(name)) continue
+    seen.add(name)
+    plots.push(fraction)
+   }
+  }
  }}catch{}
- const save=()=>{try{localStorage.setItem(storageKey,JSON.stringify({slots,mode,attempts}))}catch{}}
+ const save=()=>{try{localStorage.setItem(storageKey,JSON.stringify({slots,mode,attempts,plots:hasFractionLine?plots:undefined}))}catch{}}
+ const fractionCheck = hasFractionLine ? mountFractionCheck(container.querySelector('.nm-fraction-check'), q.benchmark, plots, save) : null
  const savedTitle=`nm-saved-title-${String(q.id).replace(/[^a-z0-9-]/gi,'-')}`
  const focus=selector=>container.querySelector(selector)?.focus()
+ function readFraction(element) {
+  const fraction = element.closest('[data-nfraction]').dataset.nfraction.split(',').map(index => slots[Number(index)])
+  return fraction.includes(null) || fraction[0] === fraction[1] ? null : fraction
+ }
  function token(t,result,values=slots,readOnly=false) {
   if(typeof t==='string')return `<span class="nm-symbol">${esc(t)}</span>`
   if(t.type==='label')return `<span class="nm-label">${esc(t.text)}</span>`
@@ -29,12 +48,19 @@ export function mountNumeric(container,q,{secondaryContainer,dragAssistEnabled=(
    return `<output class="nm-output" aria-label="Calculated result">${esc(value??'')}</output>`
   }
   if(t.type==='group')return `<span class="nm-group">${t.parts.map(v=>token(v,result,values,readOnly)).join('')}</span>`
-  if(t.type==='fraction')return `<span class="nm-fraction"><span>${token(t.top,result,values,readOnly)}</span><span>${token(t.bottom,result,values,readOnly)}</span></span>`
+  if(t.type==='fraction') {
+   const fraction = `<span class="nm-fraction"><span>${token(t.top,result,values,readOnly)}</span><span>${token(t.bottom,result,values,readOnly)}</span></span>`
+   if (!hasFractionLine || readOnly || t.top.type !== 'slots' || t.bottom.type !== 'slots') return fraction
+   const indices = [t.top.indices[0], t.bottom.indices[0]]
+   const digits = indices.map(index => values[index])
+   const ready = !digits.includes(null) && digits[0] !== digits[1]
+   return `<span class="nm-plot-fraction" data-nfraction="${indices.join(',')}">${fraction}<button class="nm-plot-button" type="button" data-nplot ${ready ? `aria-label="Plot ${digits.join('/')} on the number line"` : 'disabled'}>Plot</button></span>`
+  }
   const digits=`<span class="nm-number ${t.indices.length>1?'nm-multi':''}">${t.indices.map(i=>readOnly?`<span class="nm-history-digit">${values[i]}</span>`:`<button class="nm-slot ${values[i]!==null?'filled':''}" data-nslot="${i}" aria-label="Space ${i+1}: ${values[i]??'empty'}"><svg class="nm-slot-outline" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47"/></svg><span>${values[i]??''}</span></button>`).join('')}</span>`
   return q.baseTen&&!readOnly&&t.indices.length===2?`<div class="nm-amount">${digits}${baseTenBlocks(numberAt(t.indices.map(i=>values[i]),0))}</div>`:digits
  }
  function visuals(){
-  if(!q.visual)return ''
+  if(!q.visual || hasFractionLine)return ''
   if(q.visual==='subtraction')return subtractionVisual(slots.every(v=>v===null)?Array(6).fill(null):subtractionDigits(q,slots))
   if(q.visual==='decimal-line'){
    const values=[slots.slice(0,4),slots.slice(4,6),slots.slice(6,10)]
@@ -52,7 +78,7 @@ export function mountNumeric(container,q,{secondaryContainer,dragAssistEnabled=(
  function render(restore){
   const result=evaluateNumeric(q,slots,mode)
   const positive=result.state==='success'||(q.encourageAttempts&&result.state==='progress')
-  view.innerHTML=`<section class="nm-task" data-question="${esc(q.id)}"><p class="nm-instruction">${q.modes?q.instruction.split('{mode}').map(esc).join(`<label class="nm-mode"><select data-nmode aria-label="Challenge">${q.modes.map(([value,label])=>`<option value="${value}" ${mode===value?'selected':''}>${esc(label)}</option>`).join('')}</select></label>`):esc(q.instruction)}</p>
+  view.innerHTML=`<section class="nm-task" data-question="${esc(q.id)}" ${hasFractionLine?'data-fraction-line':''}><p class="nm-instruction">${q.modes?q.instruction.split('{mode}').map(esc).join(`<label class="nm-mode"><select data-nmode aria-label="Challenge">${q.modes.map(([value,label])=>`<option value="${value}" ${mode===value?'selected':''}>${esc(label)}</option>`).join('')}</select></label>`):esc(q.instruction)}</p>
   <div class="nm-bank" aria-label="Digit bank; drop a digit here to return it">${q.digits.map(d=>`<button data-nbank="${d}" class="nm-digit ${selected===d?'selected':''}" ${isUnique(q,mode)&&slots.includes(d)?'disabled':''} aria-label="Digit ${d}" aria-pressed="${selected===d}">${d}</button>`).join('')}</div>
   <div class="nm-board ${q.baseTen?'nm-base-ten':''} ${q.visual==='subtraction'?'nm-centered-subtraction':''} ${result.state==='incomplete'?'':positive?'equal':'unequal'}" data-state="${result.state}"><div class="nm-equations ${q.rule==='equal-sums'?'nm-chain':''}">${q.rows.map(row=>`<div class="nm-row">${row.map(t=>token(t,result)).join('')}</div>`).join('')}</div>${visuals()}</div>
   </section>`
@@ -64,9 +90,14 @@ export function mountNumeric(container,q,{secondaryContainer,dragAssistEnabled=(
   onChange([...slots])
  }
  function changed(restore){save();render(restore)}
- function reset(){digitDrag.cancel();slots=Array(q.slotCount).fill(null);selected=null;changed('[data-nslot="0"]')}
+ function reset(){digitDrag.cancel();slots=Array(q.slotCount).fill(null);selected=null;fractionCheck?.clear();changed('[data-nslot="0"]')}
  const click=e=>{
-  const bank=e.target.closest('[data-nbank]'),target=e.target.closest('[data-nslot]'),action=e.target.closest('[data-naction]')
+  const bank=e.target.closest('[data-nbank]'),target=e.target.closest('[data-nslot]'),action=e.target.closest('[data-naction]'),plot=e.target.closest('[data-nplot]')
+  if (plot && !plot.disabled) {
+   const fraction = readFraction(plot)
+   if (fraction) fractionCheck.plot(fraction)
+   return
+  }
   if(bank&&!bank.disabled){const d=Number(bank.dataset.nbank);selected=selected===d?null:d;render(`[data-nbank="${d}"]`)}
   if(target){const i=Number(target.dataset.nslot);if(selected!==null){slots=placeNumeric(slots,selected,i,q,mode);selected=null}else slots[i]=null;changed(`[data-nslot="${i}"]`)}
   if(action){
@@ -82,14 +113,31 @@ export function mountNumeric(container,q,{secondaryContainer,dragAssistEnabled=(
  }
  const change=e=>{if(e.target.matches('[data-nmode]')){mode=e.target.value;if(isUnique(q,mode)){const seen=new Set();slots=slots.map(d=>{if(d!==null&&seen.has(d))return null;seen.add(d);return d})}selected=null;changed('[data-nmode]')}}
  const digitDrag=mountDigitDrag(container,{
-  sourceSelector:'[data-nslot],[data-nbank]',targetSelector:'[data-nslot],.nm-bank',enabled:dragAssistEnabled,
+  sourceSelector:'[data-nslot],[data-nbank],[data-nplot],[data-nfraction]',targetSelector:'[data-nslot],.nm-bank,[data-nplot-line]',enabled:dragAssistEnabled,
   readSource(element){
+   if (element.matches('[data-nplot],[data-nfraction]')) {
+    const fraction = readFraction(element)
+    return fraction ? {fraction, digit: fraction.join('/')} : null
+   }
    const source=element.hasAttribute('data-nslot')?Number(element.dataset.nslot):null
    const digit=source===null?Number(element.dataset.nbank):slots[source]
    return digit===null?null:{digit,source}
   },
-  readTarget:element=>({element,index:element.hasAttribute('data-nslot')?Number(element.dataset.nslot):null}),
+  readTarget(element, source) {
+   const isLine = element.hasAttribute('data-nplot-line')
+   if (Boolean(source.fraction) !== isLine) return null
+   return {element,index:element.hasAttribute('data-nslot')?Number(element.dataset.nslot):null}
+  },
+  renderGhost(source, ghost) {
+   if (!source.fraction) return
+   ghost.classList.add('fl-fraction-ghost')
+   ghost.innerHTML = fractionMarkup(source.fraction)
+  },
   commit(d,target){
+   if (d.fraction) {
+    fractionCheck.plot(d.fraction)
+    return
+   }
    if(target.index!==null){
     if(!isUnique(q,mode)&&d.source!==null)slots[d.source]=null
     slots=placeNumeric(slots,d.digit,target.index,q,mode);selected=null;changed(`[data-nslot="${target.index}"]`)
@@ -100,7 +148,7 @@ export function mountNumeric(container,q,{secondaryContainer,dragAssistEnabled=(
  for(const [name,fn] of handlers)container.addEventListener(name,fn)
  secondaryContainer?.addEventListener('click',click)
  render()
- const cleanup=()=>{digitDrag.destroy();windowFit.cleanup();secondaryContainer?.removeEventListener('click',click);for(const [name,fn] of handlers)container.removeEventListener(name,fn)}
+ const cleanup=()=>{digitDrag.destroy();fractionCheck?.cleanup();windowFit.cleanup();secondaryContainer?.removeEventListener('click',click);for(const [name,fn] of handlers)container.removeEventListener(name,fn)}
  cleanup.cancelDrag=digitDrag.cancel
  cleanup.reset=reset
  return cleanup

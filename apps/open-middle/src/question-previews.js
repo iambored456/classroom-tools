@@ -47,7 +47,7 @@ export function mountQuestionPreviews(list) {
     const current = ++request
     active = link
     popup.hidden = true
-    const id = link.hash.slice(1)
+    const id = link.dataset.questionId
     image.src = `${import.meta.env.BASE_URL}question-previews/${encodeURIComponent(id)}.jpg`
     try {
       await image.decode()
