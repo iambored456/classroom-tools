@@ -4,13 +4,18 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ReadAlong Highlighter</title>
-    <script type="module" crossorigin src="/classroom-tools/read-along-highlighter/assets/index-BIDlkoYq.js"></script>
-    <link rel="stylesheet" crossorigin href="/classroom-tools/read-along-highlighter/assets/index-B8xGzmTY.css">
+    <script type="module" crossorigin src="/classroom-tools/read-along-highlighter/assets/index-D85f9Kl6.js"></script>
+    <link rel="stylesheet" crossorigin href="/classroom-tools/read-along-highlighter/assets/index-D0Yunedx.css">
   </head>
   <body>
     <main id="text-container" aria-label="Read-along text" tabindex="-1"></main>
 
     <img id="story-picture" alt="" hidden />
+
+    <div id="projected-qr" hidden>
+      <button id="projected-qr-expand" type="button" aria-label="Expand QR code" aria-haspopup="dialog"></button>
+      <button id="projected-qr-close" class="icon-button" type="button" aria-label="Hide QR code" title="Hide QR code">&times;</button>
+    </div>
 
     <aside id="minimap" class="right" aria-label="Document minimap" hidden>
       <div id="minimap-content" aria-hidden="true"></div>
@@ -36,6 +41,7 @@
       <header class="sidebar-header">
         <p class="eyebrow">ReadAlong Highlighter</p>
         <div class="sidebar-actions">
+          <button id="passage-qr" class="icon-button" type="button" hidden></button>
           <a class="icon-button" href="../" aria-label="Classroom Tools home" title="Home">
             <svg viewBox="1.5 1.5 21 21" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"></path></svg>
           </a>

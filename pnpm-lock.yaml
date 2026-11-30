@@ -538,6 +538,9 @@ importers:
       '@chenglou/pretext':
         specifier: 0.0.8
         version: 0.0.8
+      '@classroom-tools/qr-share':
+        specifier: workspace:*
+        version: link:../../packages/qr-share
     devDependencies:
       '@types/node':
         specifier: ^24.10.1

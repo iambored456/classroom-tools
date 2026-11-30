@@ -11,7 +11,8 @@
     "test:ui": "vite build && node scripts/verify-ui.mjs"
   },
   "dependencies": {
-    "@chenglou/pretext": "0.0.8"
+    "@chenglou/pretext": "0.0.8",
+    "@classroom-tools/qr-share": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",

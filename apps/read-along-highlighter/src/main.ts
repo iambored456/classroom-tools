@@ -1,3 +1,4 @@
+import { qrShare } from '@classroom-tools/qr-share'
 import { shouldReduceMotion } from '../../../packages/motion-preference/index'
 import './style.css'
 import { scenesByText } from './picture-scenes'
@@ -173,6 +174,7 @@ function updateTextStatus(): void {
 function saveText(): void {
   if (textSaveTimer !== null) clearTimeout(textSaveTimer)
   textSaveTimer = null
+  if (sharedPassage) return
   try {
     localStorage.setItem(STORAGE.lastText, textInput.value)
     textSaveError = ''
@@ -183,6 +185,7 @@ function saveText(): void {
 }
 
 function savePreference(key: string, value: string): void {
+  if (sharedPassage) return
   try {
     localStorage.setItem(key, value)
   } catch {
@@ -415,7 +418,7 @@ function loadPreferences(): void {
   const compactText = savedText.replace(/\n{2,}/g, '\n')
   const savedPassage = ufliPassages.find((passage) =>
     passage.text.replace(/\n{2,}/g, '\n') === compactText)
-  textInput.value = savedPassage?.text ?? savedText
+  textInput.value = sharedPassage?.text ?? savedPassage?.text ?? savedText
   if (textInput.value !== savedText) saveText()
 
   colourPreferences.forEach(({ inputId, storageKey, fallback }) => {
@@ -440,6 +443,13 @@ function loadPreferences(): void {
     : storedLeadingWord === 'true'
   showComprehensionQuestions.checked = localStorage.getItem(STORAGE.showComprehensionQuestions) === 'true'
 
+  if (sharedPassage) {
+    pictureMode.checked = false
+    minimapVisibleInput.checked = false
+    showLeadingWordInput.checked = false
+    showComprehensionQuestions.checked = true
+  }
+  syncPassageQr()
   applyTypography()
   applyMinimapSettings()
   applyLeadingWordSetting()
@@ -845,6 +855,52 @@ const ufliPassages = [
   ...ufliSupplementalTexts.map((passage) => ({ ...passage, supplemental: true })),
 ].sort((first, second) => first.id.localeCompare(second.id, 'en', { numeric: true }))
 
+const passageQrButton = byId<HTMLButtonElement>('passage-qr')
+const passageQr = qrShare(passageQrButton, { app: 'read-along-highlighter', title: 'UFLI passage' })
+const passageQrDialog = byId<HTMLDialogElement>(passageQrButton.getAttribute('aria-controls')!)
+document.body.append(passageQrDialog)
+
+const projectedQr = byId<HTMLDivElement>('projected-qr')
+const projectedQrExpand = byId<HTMLButtonElement>('projected-qr-expand')
+const projectedQrClose = byId<HTMLButtonElement>('projected-qr-close')
+const minimizeQr = document.createElement('button')
+minimizeQr.type = 'button'
+minimizeQr.className = 'passage-qr-minimize'
+minimizeQr.textContent = 'Minimize'
+passageQrDialog.querySelector('button')!.before(minimizeQr)
+
+minimizeQr.addEventListener('click', () => {
+  const code = passageQrDialog.querySelector('.tool-qr-code svg')
+  if (!code) return
+  projectedQrExpand.replaceChildren(code.cloneNode(true))
+  passageQrDialog.close()
+  setSidebarOpen(false)
+  projectedQr.hidden = false
+  textContainer.focus({ preventScroll: true })
+})
+
+projectedQrExpand.addEventListener('click', () => passageQrButton.click())
+projectedQrClose.addEventListener('click', () => {
+  projectedQr.hidden = true
+  textContainer.focus({ preventScroll: true })
+})
+
+function passageHash(passage: (typeof ufliPassages)[number]): string {
+  const collection = passage.supplemental ? 'supplemental' : 'ufli'
+  return `#${collection}=${encodeURIComponent(passage.id)}`
+}
+
+const sharedPassage = ufliPassages.find((passage) => passageHash(passage) === window.location.hash)
+
+function syncPassageQr(): void {
+  projectedQr.hidden = true
+  const passage = ufliPassages.find((entry) => entry.text === textInput.value)
+  passageQrButton.hidden = !passage
+  if (passage) {
+    passageQr.update({ app: 'read-along-highlighter', title: passage.title, hash: passageHash(passage) })
+  }
+}
+
 function openPassagePicker(): void {
   ufliGrid.replaceChildren()
   const loadedText = textInput.value
@@ -871,6 +927,7 @@ function openPassagePicker(): void {
       textProcessTimer = null
       textSaveTimer = null
       textInput.value = lesson.text
+      syncPassageQr()
       currentWordIndex = 0
       currentCharacterCount = 0
       saveText()
@@ -930,6 +987,7 @@ document.addEventListener('pointerdown', (event) => {
 })
 
 textInput.addEventListener('input', () => {
+  syncPassageQr()
   ++textBuildVersion
   if (textProcessTimer !== null) clearTimeout(textProcessTimer)
   if (textSaveTimer !== null) clearTimeout(textSaveTimer)
@@ -1100,7 +1158,7 @@ function moveHighlightByCharacter(direction: -1 | 1): void {
 }
 
 document.addEventListener('keydown', (event) => {
-  if (ufliDialog.open) return
+  if (ufliDialog.open || passageQrDialog.open) return
   const target = event.target as HTMLElement
   if (target.matches('input, textarea, select, button')) return
   if (!words[currentWordIndex]) return

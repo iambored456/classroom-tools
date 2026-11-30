@@ -112,6 +112,32 @@ button, select, input[type='range'], input[type='color'], input[type='checkbox']
 .sidebar-actions .icon-button:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
 .sidebar-actions .icon-button:disabled { cursor: default; opacity: .45; }
 .sidebar-actions [hidden] { display: none; }
+#projected-qr {
+  position: fixed;
+  z-index: 30;
+  top: 4.25rem;
+  right: 14px;
+  width: clamp(9rem, 24vw, 24rem);
+}
+#story-picture:not([hidden]) + #projected-qr {
+  right: calc(var(--reader-scrollbar) + var(--right-minimap) + 8px);
+}
+#projected-qr-expand {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: #fff;
+  box-shadow: 0 4px 16px #0006;
+}
+#projected-qr-expand svg { display: block; width: 100%; height: auto; shape-rendering: crispEdges; }
+#projected-qr-close { position: absolute; top: 0; right: 100%; margin-right: .3rem; }
+.tool-qr-dialog .tool-qr-heading .passage-qr-minimize {
+  width: auto;
+  margin-left: auto;
+  padding: 0 .65rem;
+  font-size: .9rem;
+}
 .fullscreen-status { margin: .75rem 0 0; color: #fca5a5; font-size: .85rem; line-height: 1.4; }
 .text-status { margin: .65rem 0 0; color: #a1a1aa; font-size: .85rem; line-height: 1.4; }
 
