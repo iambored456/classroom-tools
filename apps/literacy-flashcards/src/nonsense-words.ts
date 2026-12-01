@@ -1,4 +1,4 @@
-export type NonsenseGroupId = 'A' | 'B' | 'C' | 'D'
+export type NonsenseGroupId = 'A' | 'B' | 'C' | 'D' | 'VCe'
 export type NonsenseGroup = {
   id: NonsenseGroupId
   syllables: string
@@ -8,7 +8,6 @@ export type NonsenseGroup = {
   words: string[]
 }
 
-// Word lists and skill descriptions supplied for these four practice sets.
 export const nonsenseGroups: NonsenseGroup[] = [
   {
     id: 'A', syllables: '1', rBlends: false, sBlends: false, lBlends: false,
@@ -67,6 +66,20 @@ export const nonsenseGroups: NonsenseGroup[] = [
       balquim brundel chaglin clorpit crulpen doprix dorvik drentix flomtek frumdex
       ganvex glinter hapsel jirbot kimplat lugnak nexrad pelgop plefkon shorbid
       snavrox spradix sulpel tamlen trospen trubel vibgor wisket zemtal zulmar
+    `.trim().split(/\s+/),
+  },
+  {
+    id: 'VCe', syllables: '1', rBlends: false, sBlends: false, lBlends: false,
+    // UFLI lessons 54–61: a_e, i_e, o_e, e_e, u_e /ū/, u_e /yū/, soft c, soft g.
+    words: `
+      bame dape jate pame zate bake fade game
+      bime fime jike pime tife zike bike ride
+      doke fode vope zobe zoke bone home hope
+      dete kete lete zete peme reme eve theme
+      jufe jume lufe rupe rude rule lute jute
+      bume fube hufe mube pufe cute mule mute
+      zace zice face lace pace race mice nice
+      bage dage wage cage page rage sage huge
     `.trim().split(/\s+/),
   },
 ]

@@ -414,7 +414,7 @@
         {#each landingSets as set (set.id)}
           {@const progress = sessions[deckSessionKey(set.id)]?.position ?? 0}
           <button class="set-card" onclick={(event) => set.id === 'nonsense-words' ? showNonsensePicker(event.currentTarget) : openDeck(set.id)}
-            aria-label={set.id === 'nonsense-words' ? 'Nonsense Words. Choose sets A, B, C, and D.' : `Open ${set.name}. ${progress} of ${set.cards.length} cards completed.`}
+            aria-label={set.id === 'nonsense-words' ? 'Nonsense Words. Choose practice sets.' : `Open ${set.name}. ${progress} of ${set.cards.length} cards completed.`}
             aria-haspopup={set.id === 'nonsense-words' ? 'dialog' : undefined}>
             <span class="set-preview" style={`--preview-background: ${set.previewBackground}`}>
               {#if set.frontKind === 'text'}
@@ -429,10 +429,10 @@
                 <img src={cardImage(set, 1, 'front')} alt={`${set.name} card: ${set.cards[0].word}`} width="946" height="633" />
               {/if}
             </span>
-            <span class="set-copy"><span class="set-count">{set.id === 'nonsense-words' ? '4 sets · Single-sided' : `${set.cards.length} cards`}</span>
+            <span class="set-copy"><span class="set-count">{set.id === 'nonsense-words' ? `${nonsenseGroups.length} sets · Single-sided` : `${set.cards.length} cards`}</span>
               <span class="set-title">{set.name} <span aria-hidden="true">↗</span></span>
               {#if set.id === 'nonsense-words'}
-                <span class="set-bottom">Choose sets A–D to practise</span>
+                <span class="set-bottom">Choose sets to practise</span>
               {:else}
                 <span class="set-progress"><span style={`width: ${progress / set.cards.length * 100}%`}></span></span>
                 <span class="set-bottom">{progress}/{set.cards.length} completed</span>

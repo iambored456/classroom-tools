@@ -81,25 +81,31 @@ export function createNonsenseSet(ids: readonly NonsenseGroupId[]): CardSet {
   const selected = normalizeNonsenseSelection(ids)
   return {
     id: 'nonsense-words', name: 'Nonsense Words', category: 'Phonics',
-    description: 'Choose sets A–D and practise a shuffled deck of single-sided words.',
+    description: 'Choose one or more sets for shuffled, single-sided practice.',
     cards: nonsenseCards(selected), imageDirectory: '', frontKind: 'text', flippable: false,
     frontLabel: `${selected.length === 1 ? 'Set' : 'Sets'} ${selected.join(', ')}`,
     backLabel: '', revealHint: '', returnHint: '',
-    instructions: 'Read each word aloud. Use Next when finished, Reshuffle to save it for later, or the back arrow to revisit the previous word. Return to card sets to choose a different combination of sets A–D.',
-    credit: 'Word lists and syllable/blend descriptions supplied for sets A–D.',
+    instructions: 'Read each word aloud. Use Next when finished, Reshuffle to save it for later, or the back arrow to revisit the previous word. Return to card sets to choose a different combination of sets.',
+    credit: 'Word lists and syllable/blend descriptions supplied for sets A–D. Set VCe uses made-up words and real words to practise the patterns in UFLI Foundations lessons 54–61.',
     previewBackground: '#e6ddf2',
   }
 }
 
 export function sessionStorageKey(id: CardSetId, groupIds?: readonly string[]) {
   let selection = ''
-  if (id === 'nonsense-words') selection = `.${normalizeNonsenseSelection(groupIds ?? ['A']).join('-')}`
+  let version = 1
+  if (id === 'nonsense-words') {
+    const groups = normalizeNonsenseSelection(groupIds ?? ['A'])
+    selection = `.${groups.join('-')}`
+    // The revised VCe deck assigns new words to existing card numbers.
+    if (groups.includes('VCe')) version = 2
+  }
   if (id === 'primary-spelling-inventory' && groupIds) {
     const groups = normalizePrimarySpellingSelection(groupIds)
     // Keep the full inventory's existing progress key.
     if (groups.length && groups.length < allPrimarySpellingGroupIds.length) selection = `.${groups.join('-')}`
   }
-  return `literacy-flashcards.${id}${selection}.v1`
+  return `literacy-flashcards.${id}${selection}.v${version}`
 }
 
 export function setFromHash(hash: string) {

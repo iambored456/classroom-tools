@@ -151,15 +151,16 @@ test('each set completes without repeats and Back reopens its own last card', ()
   }
 })
 
-test('the supplied nonsense lists keep their words and skill descriptions', () => {
+test('the nonsense lists have the expected words and skill descriptions', () => {
   assert.deepEqual(nonsenseGroups.map(group => [group.id, group.words.length, group.syllables, group.rBlends, group.sBlends, group.lBlends]), [
     ['A', 50, '1', false, false, false],
     ['B', 100, '1', false, false, false],
     ['C', 181, '1', true, true, false],
     ['D', 30, '2, 3', true, true, true],
+    ['VCe', 64, '1', false, false, false],
   ])
   assert.deepEqual(nonsenseGroups.map(group => [group.words[0], group.words.at(-1)]), [
-    ['som', 'yaf'], ['baf', 'twug'], ['banp', 'wusp'], ['balquim', 'zulmar'],
+    ['som', 'yaf'], ['baf', 'twug'], ['banp', 'wusp'], ['balquim', 'zulmar'], ['bame', 'huge'],
   ])
   for (const group of nonsenseGroups) {
     assert.equal(new Set(group.words).size, group.words.length)
@@ -168,13 +169,14 @@ test('the supplied nonsense lists keep their words and skill descriptions', () =
   // These supplied entries must not be removed by a real-word filter.
   assert.ok(nonsenseGroups[1].words.includes('shop'))
   assert.ok(nonsenseGroups[2].words.includes('crisp'))
-  assert.deepEqual(normalizeNonsenseSelection(['D', 'A', 'D', 'invalid', null]), ['A', 'D'])
+  assert.deepEqual(normalizeNonsenseSelection(['VCe', 'D', 'A', 'D', 'invalid', null]), ['A', 'D', 'VCe'])
   assert.deepEqual(normalizeNonsenseSelection([]), [])
 })
 
-test('all 15 nonsense set combinations draw only selected words without repeats and save separately', () => {
+test('all nonsense set combinations draw only selected words without repeats and save separately', () => {
   const keys = new Set<string>()
-  for (let mask = 1; mask < 16; mask++) {
+  const combinationCount = 2 ** nonsenseGroups.length - 1
+  for (let mask = 1; mask <= combinationCount; mask++) {
     const groups = nonsenseGroups.filter((_, index) => mask & (1 << index))
     const ids = groups.map(group => group.id)
     const set = createNonsenseSet(ids)
@@ -194,7 +196,10 @@ test('all 15 nonsense set combinations draw only selected words without repeats 
     assert.deepEqual(restoreSession(JSON.stringify(advanced), expected.size), advanced)
     assert.equal(previousCard(advanced).order[0], session.order[0])
   }
-  assert.equal(keys.size, 15)
+  assert.equal(keys.size, combinationCount)
+  assert.equal(sessionStorageKey('nonsense-words', ['A', 'B']), 'literacy-flashcards.nonsense-words.A-B.v1')
+  assert.equal(sessionStorageKey('nonsense-words', ['VCe']), 'literacy-flashcards.nonsense-words.VCe.v2')
+  assert.equal(sessionStorageKey('nonsense-words', ['A', 'VCe']), 'literacy-flashcards.nonsense-words.A-VCe.v2')
   const mixed = createNonsenseSet(['A', 'B'])
   assert.equal(mixed.cards.filter(card => card.word === 'hob').length, 1)
   assert.equal(createNonsenseSet([]).cards.length, 0)
