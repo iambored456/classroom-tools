@@ -45,7 +45,7 @@
   </dialog>
   <div class="equation-toolbar" class:with-aids={visualAid} aria-label="y equals a times x minus h squared plus k">
     {@render math('y =')}
-    <TransformValue name="a" description="Vertical stretch and reflection" bind:value={a} min={-5} max={5} step={0.1} dragAxis="both" {visualAid} />
+    <TransformValue name="a" description="Vertical stretch and reflection" bind:value={a} min={-10} max={10} step={0.1} dragAxis="both" {visualAid} />
     {@render math(h < 0 ? '(x +' : '(x -', 'h')}
     <TransformValue name="h" description="Horizontal translation" bind:value={h} min={-10} max={10} step={0.25} showMagnitude reverseDrag {visualAid} />
     {@render math(k < 0 ? ')^2 -' : ')^2 +', 'k')}
