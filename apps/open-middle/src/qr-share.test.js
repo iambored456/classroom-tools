@@ -10,7 +10,7 @@ test('students get the published landing page when sharing from a local computer
     'http://0.0.0.0:5194/open-middle/',
     'http://math.localhost:5194/open-middle/',
     'file:///C:/classroom-tools/open-middle/index.html',
-  ]) assert.equal(landingShareUrl(href), 'https://iambored456.github.io/classroom-tools/open-middle/')
+  ]) assert.equal(landingShareUrl(href), 'https://qfleming95.github.io/classroom-tools/open-middle/')
 })
 
 test('a hosted landing page keeps its deployment path without question or tracking state', () => {
@@ -26,7 +26,7 @@ test('a classroom LAN address remains usable by devices on that network', () => 
 
 test('question sharing from localhost links to the same published question', () => {
   assert.equal(questionShareUrl('http://localhost:5194/open-middle/?source=teacher#38', 34),
-    'https://iambored456.github.io/classroom-tools/open-middle/#34')
+    'https://qfleming95.github.io/classroom-tools/open-middle/#34')
 })
 
 test('question sharing preserves the hosted path and full string question ID', () => {

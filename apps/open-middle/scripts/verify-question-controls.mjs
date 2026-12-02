@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {chromium} from 'playwright'
 
 const base = process.env.OPEN_MIDDLE_URL ?? 'http://localhost:5194/open-middle/'
-const published = 'https://iambored456.github.io/classroom-tools/open-middle/'
+const published = 'https://qfleming95.github.io/classroom-tools/open-middle/'
 const browser = await chromium.launch({headless:true})
 const context = await browser.newContext({viewport:{width:1440,height:1000}})
 const page = await context.newPage()

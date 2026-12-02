@@ -1,6 +1,6 @@
 import qrcode from 'qrcode-generator'
 
-const publishedLandingUrl = 'https://iambored456.github.io/classroom-tools/open-middle/'
+const publishedLandingUrl = 'https://qfleming95.github.io/classroom-tools/open-middle/'
 
 export function landingShareUrl(href) {
   const url = new URL(href)

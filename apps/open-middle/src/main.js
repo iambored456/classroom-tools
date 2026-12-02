@@ -101,7 +101,7 @@ const questionNumber = question => `<span class="question-number">${escapeHtml(q
 const homeControls = question => `<nav class="home-controls" aria-label="Question navigation">${icon('exit','Return to Open Middle activities')}${questionNumber(question)}</nav>`
 const numeracyToolsUrl = location.pathname.includes('/open-middle/')
   ? new URL('../numeracy-tools/', location.href).href
-  : 'https://iambored456.github.io/classroom-tools/numeracy-tools/'
+  : 'https://qfleming95.github.io/classroom-tools/numeracy-tools/'
 const numberLineActivityUrl = new URL(
   '#number-line-open-middle-59',
   import.meta.env.DEV ? `${location.protocol}//${location.hostname}:5198/numeracy-tools/` : numeracyToolsUrl,

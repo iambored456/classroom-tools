@@ -3,7 +3,7 @@ import './qr-share.css'
 
 type ShareTarget = { title: string; app: string; hash?: string }
 
-const publishedBase = 'https://iambored456.github.io/classroom-tools/'
+const publishedBase = 'https://qfleming95.github.io/classroom-tools/'
 const qrIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="6" height="6" rx=".5"/><rect x="15" y="3" width="6" height="6" rx=".5"/><rect x="3" y="15" width="6" height="6" rx=".5"/><path d="M15 15h3v3h3v3h-6v-3h-3v-3M12 3v3m0 3v3h6m3 0v3M3 12h3m3 0h3m0 9v-3"/></svg>'
 
 function shareUrl(href: string, { app, hash }: ShareTarget) {
