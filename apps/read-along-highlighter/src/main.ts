@@ -17,6 +17,8 @@ const STORAGE = {
   wordSpacing: 'readAlong:wordSpacing',
   characterSpacing: 'readAlong:characterSpacing',
   lineSpacing: 'readAlong:lineSpacing',
+  leftMargin: 'readAlong:leftMargin',
+  rightMargin: 'readAlong:rightMargin',
   minimapVisible: 'readAlong:minimapVisible',
   minimapSide: 'readAlong:minimapSide',
   minimapDefaultsVersion: 'readAlong:minimapDefaults:v2',
@@ -93,6 +95,20 @@ const characterSpacingRange = byId<HTMLInputElement>('character-spacing-range')
 const characterSpacingValue = byId<HTMLOutputElement>('character-spacing-value')
 const lineSpacingRange = byId<HTMLInputElement>('line-spacing-range')
 const lineSpacingValue = byId<HTMLOutputElement>('line-spacing-value')
+const marginPreferences = [
+  {
+    range: byId<HTMLInputElement>('left-margin-range'),
+    output: byId<HTMLOutputElement>('left-margin-value'),
+    storageKey: STORAGE.leftMargin,
+    cssProperty: '--extra-left-margin',
+  },
+  {
+    range: byId<HTMLInputElement>('right-margin-range'),
+    output: byId<HTMLOutputElement>('right-margin-value'),
+    storageKey: STORAGE.rightMargin,
+    cssProperty: '--extra-right-margin',
+  },
+]
 const minimap = byId<HTMLElement>('minimap')
 const minimapContent = byId<HTMLDivElement>('minimap-content')
 const minimapViewport = byId<HTMLDivElement>('minimap-viewport')
@@ -412,6 +428,14 @@ const scheduleTypography = () => {
   }
 }
 
+function applyMargin({ range, output, storageKey, cssProperty }: typeof marginPreferences[number]): void {
+  output.value = `${range.value}%`
+  textContainer.style.setProperty(cssProperty, `${range.value}vw`)
+  savePreference(storageKey, range.value)
+  scheduleMinimapRender()
+  requestAnimationFrame(centerActiveWord)
+}
+
 function loadPreferences(): void {
   pictureMode.checked = localStorage.getItem(STORAGE.pictureMode) === 'true'
   const savedText = localStorage.getItem(STORAGE.lastText) ?? DEFAULT_TEXT
@@ -429,6 +453,11 @@ function loadPreferences(): void {
   wordSpacingRange.value = String(storedNumber(STORAGE.wordSpacing, defaults.wordSpacing, 0, 2))
   characterSpacingRange.value = String(storedNumber(STORAGE.characterSpacing, defaults.characterSpacing, 0, 0.25))
   lineSpacingRange.value = String(storedNumber(STORAGE.lineSpacing, defaults.lineSpacing, 1, 3))
+  for (const preference of marginPreferences) {
+    const { range, storageKey } = preference
+    range.value = String(storedNumber(storageKey, 0, Number(range.min), Number(range.max)))
+    applyMargin(preference)
+  }
   if (localStorage.getItem(STORAGE.minimapDefaultsVersion) !== '2') {
     minimapVisibleInput.checked = defaults.minimapVisible
     minimapSideInput.value = defaults.minimapSide
@@ -851,8 +880,8 @@ sidebarToggle.addEventListener('click', () => setSidebarOpen(!sidebar.classList.
 sidebarClose.addEventListener('click', () => setSidebarOpen(false))
 
 const ufliPassages = [
-  ...ufliTexts.map((passage) => ({ ...passage, supplemental: false })),
-  ...ufliSupplementalTexts.map((passage) => ({ ...passage, supplemental: true })),
+  ...ufliTexts.map((passage) => ({ ...passage, supplemental: false as const })),
+  ...ufliSupplementalTexts.map((passage) => ({ ...passage, supplemental: true as const })),
 ].sort((first, second) => first.id.localeCompare(second.id, 'en', { numeric: true }))
 
 const passageQrButton = byId<HTMLButtonElement>('passage-qr')
@@ -886,11 +915,17 @@ projectedQrClose.addEventListener('click', () => {
 })
 
 function passageHash(passage: (typeof ufliPassages)[number]): string {
-  const collection = passage.supplemental ? 'supplemental' : 'ufli'
-  return `#${collection}=${encodeURIComponent(passage.id)}`
+  const id = encodeURIComponent(passage.id)
+  return passage.supplemental
+    ? `#supplemental=${id}&page=${passage.sourcePage}`
+    : `#ufli=${id}`
 }
 
-const sharedPassage = ufliPassages.find((passage) => passageHash(passage) === window.location.hash)
+const sharedHash = window.location.hash
+const sharedPassage = ufliPassages.find((passage) => passageHash(passage) === sharedHash)
+  // Older supplemental links resolve to the first passage for that lesson.
+  ?? ufliPassages.find((passage) =>
+    passage.supplemental && `#supplemental=${encodeURIComponent(passage.id)}` === sharedHash)
 
 function syncPassageQr(): void {
   projectedQr.hidden = true
@@ -1033,6 +1068,9 @@ characterSpacingRange.addEventListener('input', scheduleTypography)
 lineSpacingRange.addEventListener('input', scheduleTypography)
 for (const range of [fontSizeRange, wordSpacingRange, characterSpacingRange, lineSpacingRange]) {
   range.addEventListener('change', applyTypography)
+}
+for (const preference of marginPreferences) {
+  preference.range.addEventListener('input', () => applyMargin(preference))
 }
 
 colourTriggers.forEach((trigger) => {

@@ -48,6 +48,9 @@
   let libraryOpen = false
   let exitConfirmOpen = false
   let darkMode = true
+  let fullscreenEnabled = false
+  let fullscreenActive = false
+  let fullscreenMessage = ''
   let allCaps = false
   let settingsPopover: HTMLDivElement | null = null
   let settingsButton: HTMLButtonElement | null = null
@@ -615,6 +618,24 @@
     if (exitConfirmOpen) cancelExit()
   }
 
+  const syncFullscreen = () => {
+    fullscreenActive = document.fullscreenElement !== null
+    fullscreenMessage = ''
+  }
+
+  const toggleFullscreen = async () => {
+    fullscreenMessage = ''
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen()
+      } else {
+        await document.documentElement.requestFullscreen()
+      }
+    } catch {
+      fullscreenMessage = 'Fullscreen could not be changed.'
+    }
+  }
+
   const updateGroups = (nextGroups: WordGroup[]) => {
     groups = nextGroups
     saveGroups(groups)
@@ -622,6 +643,8 @@
   }
 
   onMount(() => {
+    fullscreenEnabled = document.fullscreenEnabled
+    syncFullscreen()
     groups = loadGroups()
     sessionPlayedGroupIds = loadSessionPlayedGroupIds()
     try {
@@ -676,6 +699,28 @@
   on:click={dismissMatchFeedback}
   on:wheel|passive={dismissMatchFeedback}
 />
+
+<svelte:document on:fullscreenchange={syncFullscreen} />
+
+{#snippet fullscreenButton(inGame: boolean)}
+  <button
+    type="button"
+    class="header-action"
+    class:home-action={inGame}
+    aria-label={fullscreenActive ? 'Exit fullscreen' : 'Enter fullscreen'}
+    title={!fullscreenEnabled ? 'Fullscreen is unavailable' : fullscreenActive ? 'Exit fullscreen' : 'Enter fullscreen'}
+    disabled={!fullscreenEnabled || (inGame && isSubmitting)}
+    on:click={toggleFullscreen}
+  >
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      {#if fullscreenActive}
+        <path d="M3 8h5V3m8 0v5h5M8 21v-5H3m13 5v-5h5"></path>
+      {:else}
+        <path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"></path>
+      {/if}
+    </svg>
+  </button>
+{/snippet}
 
 {#if screen === 'home'}
   <main class="landing-screen" class:dark-mode={darkMode}>
@@ -749,11 +794,14 @@
       {/if}
     </section>
 
-    <label class="theme-toggle">
-      <span>Dark mode</span>
-      <input type="checkbox" checked={darkMode} on:change={toggleDarkMode} />
-      <span class="theme-toggle-track" aria-hidden="true"><span></span></span>
-    </label>
+    <div class="landing-controls">
+      <label class="theme-toggle">
+        <span>Dark mode</span>
+        <input type="checkbox" checked={darkMode} on:change={toggleDarkMode} />
+        <span class="theme-toggle-track" aria-hidden="true"><span></span></span>
+      </label>
+      {@render fullscreenButton(false)}
+    </div>
   </main>
 {:else}
   <div class="game-screen" class:completed={gameEnded} class:dark-mode={darkMode} style={`--group-count: ${groupCount}; --card-text-transform: ${allCaps ? 'uppercase' : 'none'};`}>
@@ -884,6 +932,7 @@
               <circle cx="12" cy="11.6" r="3"></circle>
             </svg>
           </button>
+          {@render fullscreenButton(true)}
         </div>
     </main>
 
@@ -916,6 +965,8 @@
     </div>
   </div>
 {/if}
+
+<div class="game-toast error" class:visible={fullscreenMessage} role="status">{fullscreenMessage}</div>
 
 {#if scoreboardOpen}
   <div class="scoreboard-backdrop" aria-hidden="true"></div>

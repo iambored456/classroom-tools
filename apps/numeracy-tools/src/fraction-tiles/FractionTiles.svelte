@@ -33,6 +33,9 @@
 
   // Every tile is an integer number of these steps, so fitting and summing are exact.
   const stepsPerWhole = 120
+  const dragThreshold = 8
+  const repeatDropRadius = 40
+  const repeatDropWindow = 900
   const steps = (piece: Piece) => stepsPerWhole / piece.denominator
   const sum = (row: Tile[]) => row.reduce((total, tile) => total + steps(tile.piece), 0)
   function gcd(a: number, b: number): number {
@@ -63,6 +66,7 @@
   let laneSize = $state<DOMRectReadOnly>()
   let wholeWidth = $derived((laneSize?.width ?? 0) / units)
   let drag = $state<Drag>()
+  let recentDrop: Point & { piece: Piece; row: number; time: number } | undefined
   let nextTileId = 0
   let board: HTMLDivElement
   let soundEnabled = $state(true)
@@ -132,6 +136,7 @@
   }
 
   function chooseRow(row: number) {
+    recentDrop = undefined
     activeRow = row
     message = ''
   }
@@ -157,7 +162,7 @@
     const destination = rows[row].filter(tile => tile.id !== source?.tile.id)
     if (sum(destination) + steps(piece) > capacity) {
       message = `Row ${row + 1} has no room for this tile.`
-      return
+      return false
     }
 
     // In the source row the dragged tile still takes up room while it is held.
@@ -179,6 +184,7 @@
     chooseRow(row)
     void slideTiles(previous, releasedAt && { ...releasedAt, id: tile.id })
     void playSound('drop', piece.denominator)
+    return true
   }
 
   function clearCanvas() {
@@ -192,8 +198,29 @@
       element instanceof HTMLElement && element.hasAttribute('data-fraction-row'))
   }
 
+  function dropTile(piece: Piece, lane: HTMLElement, pointer: Point, releasedAt: Point, source?: Drag['source']) {
+    const row = Number(lane.dataset.fractionRow)
+    const bounds = lane.getBoundingClientRect()
+    const at = (releasedAt.x - bounds.left) / bounds.width * capacity
+    if (placeTile(piece, row, at, source, releasedAt) && !source) {
+      recentDrop = { ...pointer, piece, row, time: performance.now() }
+    }
+  }
+
+  function repeatDrop(event: MouseEvent) {
+    const pointer = { x: event.clientX, y: event.clientY }
+    if (!recentDrop || performance.now() - recentDrop.time > repeatDropWindow ||
+        Math.hypot(pointer.x - recentDrop.x, pointer.y - recentDrop.y) > repeatDropRadius) return false
+
+    const lane = laneAt(pointer.x, pointer.y)
+    if (!lane || Number(lane.dataset.fractionRow) !== recentDrop.row) return false
+    dropTile(recentDrop.piece, lane, pointer, pointer)
+    return true
+  }
+
   function startDrag(event: PointerEvent & { currentTarget: HTMLButtonElement }, piece: Piece, source?: Drag['source']) {
     if (drag || !event.isPrimary || event.button !== 0) return
+    if (!source) recentDrop = undefined
     const bounds = event.currentTarget.getBoundingClientRect()
     event.currentTarget.setPointerCapture(event.pointerId)
     drag = {
@@ -207,7 +234,7 @@
   function trackDrag(event: PointerEvent) {
     if (!drag || drag.pointerId !== event.pointerId) return
     const { clientX: x, clientY: y } = event
-    if (!drag.moving && Math.hypot(x - drag.startX, y - drag.startY) < 5) return
+    if (!drag.moving && Math.hypot(x - drag.startX, y - drag.startY) < dragThreshold) return
     const lane = laneAt(x, y)
     drag = { ...drag, x, y, moving: true, row: lane ? Number(lane.dataset.fractionRow) : undefined }
   }
@@ -217,20 +244,17 @@
     const { piece, source, moving, grabX, grabY } = drag
     drag = undefined
     if (!moving) {
-      if (source) removeTile(source.row, source.tile)
-      else placeTile(piece, activeRow)
+      if (source) {
+        if (!repeatDrop(event)) removeTile(source.row, source.tile)
+      } else placeTile(piece, activeRow)
       return
     }
 
-    const releasedAt = { x: event.clientX - grabX, y: event.clientY - grabY }
-    const lane = laneAt(event.clientX, event.clientY)
-    if (lane) {
-      const bounds = lane.getBoundingClientRect()
-      const at = (releasedAt.x - bounds.left) / bounds.width * capacity
-      placeTile(piece, Number(lane.dataset.fractionRow), at, source, releasedAt)
-    } else if (source) {
-      removeTile(source.row, source.tile, { x: event.clientX, y: event.clientY })
-    }
+    const pointer = { x: event.clientX, y: event.clientY }
+    const releasedAt = { x: pointer.x - grabX, y: pointer.y - grabY }
+    const lane = laneAt(pointer.x, pointer.y)
+    if (lane) dropTile(piece, lane, pointer, releasedAt, source)
+    else if (source) removeTile(source.row, source.tile, pointer)
   }
 
   function cancelDrag(event: PointerEvent) {
@@ -238,7 +262,12 @@
   }
 </script>
 
-<svelte:window onkeydown={event => { if (event.key === 'Escape') drag = undefined }} />
+<svelte:window onkeydown={event => {
+  if (event.key === 'Escape') {
+    drag = undefined
+    recentDrop = undefined
+  }
+}} />
 
 {#snippet fractionResult({ numerator, denominator }: { numerator: number; denominator: number }, equivalent = false)}
   <math displaystyle="true">
@@ -253,9 +282,9 @@
 
 {#snippet tileLabel({ denominator }: Piece)}
   {#if denominator === 1}
-    <span aria-hidden="true">1</span>
+    <span class="whole-label" aria-hidden="true">1</span>
   {:else}
-    <span class="fraction-label" aria-hidden="true"><span>1</span><span>{denominator}</span></span>
+    <span class="fraction-label" class:two-digit={denominator >= 10} aria-hidden="true"><span>1</span><span>{denominator}</span></span>
   {/if}
 {/snippet}
 
@@ -324,7 +353,9 @@
         <div class="canvas-row" class:active={index === activeRow} role="group" aria-label={`Row ${index + 1}`}>
           <div class="lane" class:drop-target={drag?.row === index} data-fraction-row={index}>
             <button class="row-picker" type="button" aria-label={`Select row ${index + 1}`}
-              aria-pressed={index === activeRow} onclick={() => chooseRow(index)}></button>
+              aria-pressed={index === activeRow} onclick={event => {
+                if (event.detail === 0 || !repeatDrop(event)) chooseRow(index)
+              }}></button>
             {#if index === 0}<div class="lane-width" bind:contentRect={laneSize}></div>{/if}
             {#each row as tile (tile.id)}
               {@render tileButton(tile.piece, { row: index, tile })}
@@ -418,11 +449,19 @@
 
   .board-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 1rem; background: var(--paper); }
   .board-scroll:focus-visible { outline: 3px solid #a993ec; outline-offset: 3px; }
-  .board { --columns: minmax(0, 1fr) 4.75rem 6.75rem; min-width: 22rem; padding-inline-start: .9rem; }
-  .board.double { min-width: 35rem; }
-  .canvas-header, .canvas-row { display: grid; grid-template-columns: var(--columns); align-items: center; text-align: center; }
-  .canvas-header { min-height: 2.6rem; color: var(--muted); font-size: .85rem; font-weight: 700; }
-  .scale { position: relative; align-self: stretch; font-variant-numeric: tabular-nums; }
+  .board {
+    --heading-size: clamp(1.65rem, 3.5vw, 2.5rem);
+    --total-column: calc(3 * var(--heading-size));
+    --simplified-column: calc(5.3 * var(--heading-size));
+    --canvas-min: 15rem;
+    --board-inset: .9rem;
+    min-width: calc(var(--canvas-min) + var(--total-column) + var(--simplified-column) + var(--board-inset));
+    padding-inline-start: var(--board-inset);
+  }
+  .board.double { --canvas-min: 30rem; }
+  .canvas-header, .canvas-row { display: grid; grid-template-columns: minmax(0, 1fr) var(--total-column) var(--simplified-column); align-items: center; text-align: center; }
+  .canvas-header { padding-block: .25rem; color: var(--muted); font-size: var(--heading-size); font-weight: 700; }
+  .scale { position: relative; align-self: stretch; font-size: .85rem; font-variant-numeric: tabular-nums; }
   .scale span { position: absolute; top: 50%; transform: translate(-50%, -50%); }
   .start-mark { left: .5px; }
   .whole-mark { left: 50%; }
@@ -450,7 +489,12 @@
     border-left: 2px dashed var(--muted);
     pointer-events: none;
   }
-  .row-total, .equivalent { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .row-total, .equivalent {
+    font-size: min(var(--heading-size), calc(var(--row-height) * .54));
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
   .row-total { padding-inline: .15rem; }
   .row-total math, .equivalent math { font: inherit; vertical-align: middle; }
   .simplified { display: flex; align-items: center; gap: .15rem; padding-left: .25rem; }
@@ -472,7 +516,8 @@
     background: var(--tile-color);
     box-shadow: inset 0 0 0 1px #0007;
     color: #fff;
-    font: 700 clamp(.8rem, 2vw, 1.15rem) / .95 'Atkinson Hyperlegible Next', Arial, sans-serif;
+    container-type: inline-size;
+    font: 700 1rem / .95 'Atkinson Hyperlegible Next', Arial, sans-serif;
     -webkit-text-stroke: 2px #000;
     paint-order: stroke fill;
     touch-action: none;
@@ -484,7 +529,14 @@
   .tile.placed { z-index: 1; }
   .tile.placed:focus-visible { z-index: 2; outline-offset: -3px; }
   .tile.dragging { opacity: .45; }
-  .fraction-label { display: grid; justify-items: stretch; text-align: center; }
+  .whole-label { font-size: min(calc(var(--row-height) * .86), 145cqi); }
+  .fraction-label {
+    display: grid;
+    justify-items: stretch;
+    text-align: center;
+    font-size: min(calc((var(--row-height) - .6rem) / 2), 145cqi);
+  }
+  .fraction-label.two-digit { font-size: min(calc((var(--row-height) - .6rem) / 2), 76cqi); }
   .fraction-label span + span { margin-top: 2px; padding-top: 2px; border-top: 2px solid #fff; box-shadow: 0 -1px #000; }
   .ghost { position: fixed; z-index: 5; transform: translate(-50%, -50%); opacity: .9; pointer-events: none; }
 
@@ -510,10 +562,5 @@
   @keyframes smoke-spread {
     from { transform: translate(-50%, -50%) scale(.35); }
     to { transform: translate(-50%, -50%) translate(var(--x), var(--y)) scale(1.1); }
-  }
-
-  @media (max-width: 40rem) {
-    .board { --columns: minmax(0, 1fr) 4.25rem 6rem; }
-    .row-total, .equivalent { font-size: .88rem; }
   }
 </style>

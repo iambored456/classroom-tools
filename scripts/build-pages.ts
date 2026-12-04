@@ -141,10 +141,6 @@ console.log(`Using root BASE_URL=${rootBase}`)
 for (const app of buildableApps()) {
   runBuild(app.packageName, appendPath(rootBase, app.directory))
 }
-runNodeScript(['scripts/capture-previews.ts'], {
-  ...process.env,
-  CAPTURE_ROOT_BASE: rootBase,
-})
 runBuild('hub', rootBase)
 runNodeScript(['scripts/assemble-pages.ts', '--out', 'docs'])
 runNodeScript(['scripts/verify-pages-links.ts'], {

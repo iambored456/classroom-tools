@@ -1,5 +1,6 @@
 import { cards as eyeWords } from './cards'
 import heartWords from './heart-words.json'
+import { lesson62Words } from './lesson-62-words'
 import closedSyllables from './closed-syllables.json'
 import { nonsenseCards, normalizeNonsenseSelection } from './nonsense-words'
 import type { NonsenseGroupId } from './nonsense-words'
@@ -7,7 +8,7 @@ import { allPrimarySpellingGroupIds, normalizePrimarySpellingSelection, primaryS
 import type { PrimarySpellingGroupId } from './primary-spelling-inventory'
 
 export type CardSetId = 'eyewords' | 'heart-words' | 'closed-syllables' | 'nonsense-words' | 'primary-spelling-inventory'
-export type Flashcard = { id: number; word: string; cue?: string; sentence?: string; pictureDescription?: string }
+export type Flashcard = { id: number; word: string; cue?: string; sentence?: string; pictureDescription?: string; textFront?: boolean }
 export type CardSet = {
   id: CardSetId
   name: string
@@ -32,7 +33,7 @@ const primarySpellingInventory: CardSet = {
   cards: primarySpellingCards, imageDirectory: 'cards/primary-spelling-inventory', frontKind: 'picture', flippable: true,
   frontLabel: 'Picture side', backLabel: 'Word side',
   revealHint: 'Flip to reveal spelling', returnHint: 'Flip to show the picture',
-  instructions: 'Show the picture, then tap the card to reveal the word. Use Next to move through the inventory in order.',
+  instructions: 'Show the picture, then tap the card to reveal the word. Use Next to move through the inventory.',
   credit: 'Illustrations supplied for the Primary Spelling Inventory.',
   previewBackground: '#e3eee0',
 }
@@ -91,9 +92,26 @@ export function createNonsenseSet(ids: readonly NonsenseGroupId[]): CardSet {
   }
 }
 
-export function sessionStorageKey(id: CardSetId, groupIds?: readonly string[]) {
+export function createHeartWordsSet(includeLesson62: boolean): CardSet {
+  const base = cardSets.find(set => set.id === 'heart-words')!
+  if (!includeLesson62) return base
+
+  const lessonCards = lesson62Words.map((card, index) => ({
+    ...card, id: base.cards.length + index + 1, textFront: true,
+  }))
+  return {
+    ...base,
+    cards: [...base.cards, ...lessonCards],
+    instructions: base.instructions + ' Read the word on each Lesson 62 card, then tap to see it in a sentence.',
+  }
+}
+
+export function sessionStorageKey(
+  id: CardSetId, groupIds?: readonly string[], shufflePrimaryGroups = false, includeLesson62 = false,
+) {
   let selection = ''
   let version = 1
+  if (id === 'heart-words' && includeLesson62) selection = '.lesson-62'
   if (id === 'nonsense-words') {
     const groups = normalizeNonsenseSelection(groupIds ?? ['A'])
     selection = `.${groups.join('-')}`
@@ -105,6 +123,7 @@ export function sessionStorageKey(id: CardSetId, groupIds?: readonly string[]) {
     // Keep the full inventory's existing progress key.
     if (groups.length && groups.length < allPrimarySpellingGroupIds.length) selection = `.${groups.join('-')}`
   }
+  if (id === 'primary-spelling-inventory' && shufflePrimaryGroups) selection += '.shuffled-groups'
   return `literacy-flashcards.${id}${selection}.v${version}`
 }
 

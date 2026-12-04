@@ -315,15 +315,21 @@ select:focus-visible,
   font-weight: 700;
 }
 
-.theme-toggle {
+.landing-controls {
   position: absolute;
   left: 50%;
   bottom: 1.25rem;
   z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  transform: translateX(-50%);
+}
+
+.theme-toggle {
   display: inline-flex;
   align-items: center;
   gap: 0.65rem;
-  transform: translateX(-50%);
   color: #282532;
   font-size: 0.9rem;
   font-weight: 800;
@@ -750,7 +756,7 @@ select:focus-visible,
 
 .game-controls {
   display: grid;
-  grid-template-columns: auto repeat(3, minmax(0, 1fr)) auto;
+  grid-template-columns: auto repeat(3, minmax(0, 1fr)) auto auto;
   align-items: stretch;
   gap: 0.65rem;
   margin-top: 1.05rem;
@@ -883,13 +889,13 @@ select:focus-visible,
   --moving-tile-text: #fff;
 }
 
-.game-screen.dark-mode .header-action {
+.dark-mode .header-action {
   border-color: #514f5d;
   background: #24232e;
   color: #fff;
 }
 
-.game-screen.dark-mode .header-action:hover:not(:disabled) {
+.dark-mode .header-action:hover:not(:disabled) {
   background: #302e3c;
 }
 
@@ -2019,7 +2025,6 @@ select:focus-visible,
   }
 
   .game-controls {
-    grid-template-columns: 2.6rem repeat(3, minmax(0, 1fr)) 2.6rem;
     gap: 0.36rem;
   }
 
@@ -2208,7 +2213,7 @@ select:focus-visible,
 }
 
 .game-controls.completed-controls {
-  grid-template-columns: auto repeat(2, minmax(0, 1fr)) auto;
+  grid-template-columns: auto repeat(2, minmax(0, 1fr)) auto auto;
   margin-top: 0;
 }
 

@@ -2,7 +2,7 @@
   import { exitDoorPath } from '../../../packages/navigation-icons/index'
   import { onMount, tick } from 'svelte'
   import { qrShare } from '@classroom-tools/qr-share'
-  import { cardSets, cardImage, createNonsenseSet, createPrimarySpellingSet, sessionStorageKey, setFromHash, spellingInventories } from './sets'
+  import { cardSets, cardImage, createHeartWordsSet, createNonsenseSet, createPrimarySpellingSet, sessionStorageKey, setFromHash, spellingInventories } from './sets'
   import type { CardSet, CardSetId, Flashcard } from './sets'
   import { chooseAnotherCard, createOrderedSession, createSession, nextCard, previousCard, restoreSession } from './deck'
   import type { DeckSession } from './deck'
@@ -12,7 +12,7 @@
   import { eyeWordsCrop, heartWordsCrop } from './artwork'
   import { nonsenseGroups, nonsenseCards, normalizeNonsenseSelection } from './nonsense-words'
   import type { NonsenseGroupId } from './nonsense-words'
-  import { allPrimarySpellingGroupIds, normalizePrimarySpellingSelection, primarySpellingCardsForGroups, primarySpellingGroups } from './primary-spelling-inventory'
+  import { allPrimarySpellingGroupIds, createShuffledPrimarySpellingSession, normalizePrimarySpellingSelection, primarySpellingCardsForGroups, primarySpellingGroups } from './primary-spelling-inventory'
   import type { PrimarySpellingGroupId } from './primary-spelling-inventory'
 
   type CardAction = 'flip' | 'next' | 'another' | 'back'
@@ -20,6 +20,10 @@
   const themeKey = 'literacy-flashcards.dark-mode'
   const nonsenseSelectionKey = 'literacy-flashcards.nonsense-words.selection.v1'
   const primarySpellingSelectionKey = 'literacy-flashcards.primary-spelling-inventory.selection.v1'
+  const shufflePrimaryGroupsKey = 'literacy-flashcards.primary-spelling-inventory.shuffle-groups'
+  const lesson62SettingKey = 'literacy-flashcards.heart-words.include-lesson-62'
+  let includeLesson62 = $state(false)
+  let shufflePrimaryGroups = $state(false)
   let activeSetId = $state<CardSetId>('eyewords')
   let nonsenseIds = $state<NonsenseGroupId[]>(['A'])
   let draftNonsenseIds = $state<NonsenseGroupId[]>(['A'])
@@ -46,9 +50,11 @@
   let nonsenseButton = $state<HTMLButtonElement>(null!)
   let inventoryDialog = $state<HTMLDialogElement>(null!)
   let inventoryButton = $state<HTMLButtonElement>(null!)
+  const heartWordsSet = $derived(createHeartWordsSet(includeLesson62))
   const nonsenseSet = $derived(createNonsenseSet(nonsenseIds))
   const primarySpellingSet = $derived(createPrimarySpellingSet(primarySpellingIds))
   const displaySets = $derived(cardSets.map(set => {
+    if (set.id === 'heart-words') return heartWordsSet
     if (set.id === 'nonsense-words') return nonsenseSet
     if (set.id === 'primary-spelling-inventory') return primarySpellingSet
     return set
@@ -122,12 +128,16 @@
     })
   }, () => { notice = 'Card navigation couldn’t finish. Please try again.' })
 
-  function freshSession(set: CardSet) {
+  function freshSession(set: CardSet, ids: readonly string[] = primarySpellingIds) {
+    if (set.id === 'primary-spelling-inventory' && shufflePrimaryGroups) {
+      return createShuffledPrimarySpellingSession(normalizePrimarySpellingSelection(ids))
+    }
     return set.frontKind === 'picture' ? createOrderedSession(set.cards.length) : createSession(set.cards.length)
   }
 
-  function deckSessionKey(setId: CardSetId) {
-    return sessionStorageKey(setId, setId === 'primary-spelling-inventory' ? primarySpellingIds : nonsenseIds)
+  function deckSessionKey(setId: CardSetId, ids?: readonly string[]) {
+    const groups = ids ?? (setId === 'primary-spelling-inventory' ? primarySpellingIds : nonsenseIds)
+    return sessionStorageKey(setId, groups, shufflePrimaryGroups, includeLesson62)
   }
 
   function saveSession(key: string, updated: DeckSession) {
@@ -136,13 +146,14 @@
     catch { storageUnavailable = true }
   }
 
-  function loadSession(set: CardSet, ids: readonly string[]) {
-    const key = sessionStorageKey(set.id, ids)
+  function loadSession(set: CardSet, ids?: readonly string[]) {
+    const key = deckSessionKey(set.id, ids)
     if (sessions[key]) return
     let stored: string | null = null
     try { stored = localStorage.getItem(key) }
     catch { storageUnavailable = true }
-    saveSession(key, restoreSession(stored, set.cards.length) ?? freshSession(set))
+    const session = restoreSession(stored, set.cards.length)
+    saveSession(key, session ?? freshSession(set, ids))
   }
 
   function showNonsensePicker(button: HTMLButtonElement) {
@@ -210,6 +221,24 @@
   function toggleTheme() {
     darkMode = !darkMode
     try { localStorage.setItem(themeKey, String(darkMode)) } catch { /* The theme still works for this visit. */ }
+  }
+
+  function togglePrimaryGroupShuffle() {
+    shufflePrimaryGroups = !shufflePrimaryGroups
+    try { localStorage.setItem(shufflePrimaryGroupsKey, String(shufflePrimaryGroups)) }
+    catch { storageUnavailable = true }
+    loadSession(primarySpellingSet, primarySpellingIds)
+    setScreenFromHash()
+    restartConfirm = false
+  }
+
+  function toggleLesson62() {
+    includeLesson62 = !includeLesson62
+    try { localStorage.setItem(lesson62SettingKey, String(includeLesson62)) }
+    catch { storageUnavailable = true }
+    loadSession(heartWordsSet)
+    setScreenFromHash()
+    restartConfirm = false
   }
 
   function showHelp() {
@@ -294,11 +323,15 @@
   function advance(kind: 'another' | 'next') { navigation.enqueue(kind) }
   function goBack() { navigation.enqueue('back') }
 
+  function frontLabel(card: Flashcard) {
+    return card.textFront ? 'Word side' : activeSet.frontLabel
+  }
+
   function flipLabel(card: Flashcard) {
     const content = flipped ? card.sentence ?? `${card.word}.`
       : isInventory ? card.pictureDescription : `${card.word}.`
-    const side = flipped ? activeSet.backLabel : activeSet.frontLabel
-    const hint = flipped ? activeSet.returnHint : activeSet.revealHint
+    const side = flipped ? activeSet.backLabel : frontLabel(card)
+    const hint = flipped ? (card.textFront ? 'Tap to show the word' : activeSet.returnHint) : activeSet.revealHint
     return `${content ? `${content} ` : ''}${side}. ${hint}.`
   }
 
@@ -331,13 +364,13 @@
       const selected = normalizePrimarySpellingSelection(Array.isArray(savedSelection) ? savedSelection : [])
       if (selected.length) primarySpellingIds = selected
     } catch { /* Invalid saved choices fall back to the full inventory. */ }
-    for (const set of displaySets) {
-      const key = deckSessionKey(set.id)
-      let stored: string | null = null
-      try { stored = localStorage.getItem(key) }
-      catch { storageUnavailable = true }
-      saveSession(key, restoreSession(stored, set.cards.length) ?? freshSession(set))
-    }
+    try {
+      shufflePrimaryGroups = localStorage.getItem(shufflePrimaryGroupsKey) === 'true'
+    } catch { storageUnavailable = true }
+    try {
+      includeLesson62 = localStorage.getItem(lesson62SettingKey) === 'true'
+    } catch { storageUnavailable = true }
+    for (const set of displaySets) loadSession(set)
     try {
       darkMode = localStorage.getItem(themeKey) !== 'false'
     } catch { storageUnavailable = true }
@@ -347,12 +380,15 @@
 
   $effect(() => {
     if (!currentId || screen !== 'deck' || activeSet.frontKind === 'text') return
-    if (activeSet.frontKind === 'image' || activeSet.frontKind === 'symbols') {
+    if (activeSet.frontKind === 'image') {
       const back = new Image()
       back.src = cardImage(activeSet, currentId, 'back')
     }
     const upcoming = session.order[session.position + 1]
-    if (upcoming) { const image = new Image(); image.src = cardImage(activeSet, upcoming, 'front') }
+    if (upcoming && !activeSet.cards[upcoming - 1].textFront) {
+      const image = new Image()
+      image.src = cardImage(activeSet, upcoming, 'front')
+    }
   })
 </script>
 
@@ -362,9 +398,9 @@
 {#snippet cardFace(id: number, showBack: boolean, failed: boolean, reportError: boolean)}
   {@const card = activeSet.cards[id - 1]}
   {#if !isInventory}
-    <span class="card-label"><span>{activeSet.name}</span><span>{showBack ? activeSet.backLabel : activeSet.frontLabel}</span></span>
+    <span class="card-label"><span>{activeSet.name}</span><span>{showBack ? activeSet.backLabel : frontLabel(card)}</span></span>
   {/if}
-  {#if activeSet.frontKind === 'text' || (isInventory && showBack)}
+  {#if activeSet.frontKind === 'text' || (card.textFront && !showBack) || (isInventory && showBack)}
     <span class="card-word" style={`--word-length: ${Math.max(card.word.length, 3)}`}>{card.word}</span>
   {:else if isInventory}
     {#if failed}
@@ -626,8 +662,16 @@
     {/if}
     <dt>Previous card (←)</dt><dd>Returns to the last completed card and marks it incomplete. Press again to go further back.</dd>
   </dl>
-  <p class="help-note">{activeSetId === 'primary-spelling-inventory' ? 'Progress is saved separately on this device for each combination of groups.' : isInventory ? 'Your place in the inventory is saved on this device.' : 'Completed cards won’t repeat. Your shuffled deck and progress are saved on this device.'}</p>
+  <p class="help-note">{activeSetId === 'primary-spelling-inventory' ? 'Progress is saved separately on this device for each combination of groups and shuffle setting.' : isInventory ? 'Your place in the inventory is saved on this device.' : 'Completed cards won’t repeat. Your shuffled deck and progress are saved on this device.'}</p>
   <label class="theme-setting">Dark mode<input type="checkbox" checked={darkMode} onchange={toggleTheme} /></label>
+  {#if activeSetId === 'primary-spelling-inventory'}
+    <label class="theme-setting">Shuffle groups<input type="checkbox" checked={shufflePrimaryGroups} onchange={togglePrimaryGroupShuffle} /></label>
+    <p class="help-note">Shuffles the selected groups. Words within each group stay in order.</p>
+  {/if}
+  {#if activeSetId === 'heart-words'}
+    <label class="theme-setting">add UFLI Lesson 62 words<input type="checkbox" checked={includeLesson62} onchange={toggleLesson62} /></label>
+    <p class="help-note">Progress is saved separately for each version of the deck.</p>
+  {/if}
   <div class="restart-setting">
     {#if restartConfirm}
       <p>Restart {activeSet.name}? Your completed count will return to 0.</p>

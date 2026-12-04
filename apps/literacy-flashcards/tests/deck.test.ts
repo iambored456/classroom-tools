@@ -3,8 +3,9 @@ import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import { cards } from '../src/cards.ts'
 import { eyeWordsCrop } from '../src/artwork.ts'
-import { cardSets, createNonsenseSet, createPrimarySpellingSet, sessionStorageKey, setFromHash } from '../src/sets.ts'
+import { cardSets, createHeartWordsSet, createNonsenseSet, createPrimarySpellingSet, sessionStorageKey, setFromHash } from '../src/sets.ts'
 import { nonsenseGroups, normalizeNonsenseSelection } from '../src/nonsense-words.ts'
+import { createShuffledPrimarySpellingSession } from '../src/primary-spelling-inventory.ts'
 import { CARD_COUNT, chooseAnotherCard, createSession, nextCard, previousCard, restoreSession } from '../src/deck.ts'
 
 test('every supplied PDF card has a word, a cue, and both original image sides', () => {
@@ -111,6 +112,24 @@ test('every Heart Words sentence uses its target word and stays within three to 
     assert.ok(words.some(word => word.toLowerCase() === card.word.toLowerCase()), `Missing target word: ${card.word}`)
     assert.match(card.sentence, /^[A-Z].*[.!?]$/)
   }
+})
+
+test('Lesson 62 adds only new words and uses its own saved progress', () => {
+  const base = createHeartWordsSet(false)
+  const expanded = createHeartWordsSet(true)
+  const added = expanded.cards.slice(base.cards.length)
+  assert.deepEqual(expanded.cards.slice(0, base.cards.length), base.cards)
+  assert.equal(added.length, 39)
+  assert.equal(new Set(expanded.cards.map(card => card.word)).size, expanded.cards.length)
+  for (const [index, card] of added.entries()) {
+    assert.equal(card.id, base.cards.length + index + 1)
+    assert.equal(card.textFront, true)
+    const words = card.sentence?.toLowerCase().match(/[a-z]+(?:['’][a-z]+)*/g) ?? []
+    assert.ok(words.length >= 3 && words.length <= 5 && words.some(word => word === card.word), card.sentence)
+  }
+  assert.equal(sessionStorageKey('heart-words'), 'literacy-flashcards.heart-words.v1')
+  assert.equal(sessionStorageKey('heart-words', undefined, false, true), 'literacy-flashcards.heart-words.lesson-62.v1')
+  assert.equal(sessionStorageKey('eyewords', undefined, false, true), sessionStorageKey('eyewords'))
 })
 
 test('Reading Universe contains 308 single-sided original syllable cards', () => {
@@ -246,4 +265,21 @@ test('Primary Spelling Inventory keeps the original word numbers and progress fo
   assert.equal(keys.size, 7)
   assert.equal(createPrimarySpellingSet([]).cards.length, 0)
   assert.equal(sessionStorageKey('primary-spelling-inventory', ['A', 'B', 'C']), 'literacy-flashcards.primary-spelling-inventory.v1')
+})
+
+test('shuffling spelling groups keeps their cards together and saves independent progress', () => {
+  const ids = ['A', 'C'] as const
+  const set = createPrimarySpellingSet(ids)
+  const session = createShuffledPrimarySpellingSession(ids, () => 0)
+  assert.deepEqual(session.order.map(id => set.cards[id - 1].id), [
+    19, 20, 21, 22, 23, 24, 25, 26,
+    1, 2, 3, 4, 5, 6, 7, 8, 9,
+  ])
+  const advanced = nextCard(session)
+  assert.deepEqual(restoreSession(JSON.stringify(advanced), set.cards.length), advanced)
+  assert.deepEqual(createShuffledPrimarySpellingSession(['C'], () => 0).order, [1, 2, 3, 4, 5, 6, 7, 8])
+  const shuffledKey = sessionStorageKey(set.id, ids, true)
+  assert.equal(shuffledKey, sessionStorageKey(set.id, ['C', 'A'], true))
+  assert.notEqual(shuffledKey, sessionStorageKey(set.id, ids))
+  assert.notEqual(shuffledKey, sessionStorageKey(set.id, ['A', 'B'], true))
 })

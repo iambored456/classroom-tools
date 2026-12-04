@@ -1,3 +1,5 @@
+import { createSession } from './deck'
+
 const entries = [
   ['fan', 'A blue appliance with spinning blades blows air.'],
   ['pet', 'An orange kitten plays with a ball of yarn.'],
@@ -47,4 +49,16 @@ export function normalizePrimarySpellingSelection(ids: readonly unknown[]) {
 export function primarySpellingCardsForGroups(ids: readonly PrimarySpellingGroupId[]) {
   return primarySpellingGroups.filter(group => ids.includes(group.id))
     .flatMap(group => primarySpellingCards.slice(group.first - 1, group.last))
+}
+
+export function createShuffledPrimarySpellingSession(ids: readonly PrimarySpellingGroupId[], random = Math.random) {
+  let firstPosition = 1
+  const cardPositions = primarySpellingGroups.filter(group => ids.includes(group.id)).map(group => {
+    const length = group.last - group.first + 1
+    const positions = Array.from({ length }, (_, index) => firstPosition + index)
+    firstPosition += length
+    return positions
+  })
+  const session = createSession(cardPositions.length, random)
+  return { ...session, order: session.order.flatMap(id => cardPositions[id - 1]) }
 }
